@@ -101,6 +101,18 @@ def test_stats_packet_to_line_uses_fallback_name():
     )
 
 
+def test_game_lines_count_clients_per_company():
+    lines = bridge.game_to_lines(
+        714577, {0: "Yuzu Transport", 1: "Red Trucks"}, {5: 0, 6: 0, 7: bridge.SPECTATOR}, "main", 42
+    )
+    assert lines == [
+        "openttd_game,game=main game_date=714577i,game_year=1956i,game_month=6i,game_day=12i,"
+        "companies=2i,clients=3i,players=2i,spectators=1i 42",
+        "openttd_company_players,game=main,company_id=0,company_name=Yuzu\\ Transport players_online=2i 42",
+        "openttd_company_players,game=main,company_id=1,company_name=Red\\ Trucks players_online=0i 42",
+    ]
+
+
 def test_short_packet_raises_value_error():
     with pytest.raises(ValueError):
         bridge.economy_to_line(PacketReader(b"\x00\x01"), {}, "main", 42)
@@ -201,6 +213,15 @@ class FakeAdminServer:
             if packet[0] == PktType.ADMIN_POLL and packet[1][0] == bridge.UpdateType.COMPANY_STATS:
                 self._write(conn, PktType.SERVER_COMPANY_INFO, b"\x00Yuzu Transport\x00Boss\x00")
                 self._write(conn, PktType.SERVER_COMPANY_STATS, struct.pack("<B10H", 0, *range(10)))
+            if packet[0] == PktType.ADMIN_POLL and packet[1][0] == bridge.UpdateType.DATE:
+                # The server itself (client 1), one player in company 0 and one spectator.
+                for client_id, company in ((1, 255), (7, 0), (8, 255)):
+                    self._write(
+                        conn, PktType.SERVER_CLIENT_INFO,
+                        struct.pack("<I", client_id) + b"10.0.0.1\x00Name\x00\x00"
+                        + struct.pack("<IB", 714000, company),
+                    )
+                self._write(conn, PktType.SERVER_DATE, struct.pack("<I", 714577))
                 self._write(conn, PktType.SERVER_SHUTDOWN)
 
     def _authenticate(self, conn) -> bool:
@@ -266,7 +287,11 @@ def test_secure_login_and_encrypted_metrics():
         "openttd_company_fleet,game=default,company_id=0,company_name=Yuzu\\ Transport "
         "trains=0i,lorries=1i,buses=2i,planes=3i,ships=4i,total_vehicles=10i,"
         "train_stations=5i,lorry_stations=6i,bus_stops=7i,airports=8i,harbours=9i,"
-        "total_stations=35i 42"
+        "total_stations=35i 42",
+        "openttd_game,game=default game_date=714577i,game_year=1956i,game_month=6i,game_day=12i,"
+        "companies=1i,clients=2i,players=1i,spectators=1i 42",
+        "openttd_company_players,game=default,company_id=0,company_name=Yuzu\\ Transport "
+        "players_online=1i 42",
     ]
 
 

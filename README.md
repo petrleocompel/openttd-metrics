@@ -139,8 +139,16 @@ Cargo counts are capped at 65535 by the admin protocol.
 | Field | Description |
 | --- | --- |
 | `game_year`, `game_month`, `game_day` | Current in-game date. |
-| `game_date` | In-game date as days since year 0. |
+| `game_date` | In-game date as days since year 0. It stops advancing while the game is paused. |
 | `companies` | Number of companies. |
+| `clients` | Connected clients, not counting the server itself. |
+| `players`, `spectators` | Clients that are in a company, and clients that are only watching. |
+
+### `openttd_company_players`
+
+| Field | Description |
+| --- | --- |
+| `players_online` | Connected clients currently playing as this company. |
 
 ### `openttd_industry` and `openttd_company` (GameScript)
 
@@ -195,7 +203,7 @@ never transmitted. From then on every packet is encrypted with XChaCha20-Poly130
 the key is replaced after each packet.
 
 Once logged in, every `METRICS_INTERVAL` seconds the bridge polls the company names,
-economy, statistics and the game date, converts the answers to line protocol and sends
+economy, statistics, connected clients and the game date, converts the answers to line protocol and sends
 them to InfluxDB in one write. GameScript messages are forwarded as they arrive. If the
 connection drops or the server stays silent for too long, the bridge reconnects.
 

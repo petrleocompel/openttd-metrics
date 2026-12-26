@@ -51,7 +51,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 
 # ---------------------------------------------------------------------------
@@ -88,6 +88,7 @@ class PktType:
     SERVER_NEW_GAME        = 105
     SERVER_SHUTDOWN        = 106
     SERVER_DATE            = 107
+    SERVER_CLIENT_INFO     = 109
     SERVER_COMPANY_INFO    = 114
     SERVER_COMPANY_UPDATE  = 115
     SERVER_COMPANY_REMOVE  = 116
@@ -155,6 +156,8 @@ class ErrorCode:
 
 
 POLL_ALL = 0xFFFFFFFF
+SERVER_CLIENT_ID = 1      # the server lists itself as a client
+SPECTATOR = 255           # company id of clients that are not in a company
 
 
 class AdminError(ConnectionError):
@@ -541,14 +544,26 @@ def stats_to_line(reader: PacketReader, names: dict[int, str], game_tag: str, ts
     return f"openttd_company_fleet,{tags} {','.join(fields)} {ts}"
 
 
-def date_to_line(days: int, companies: int, game_tag: str, ts: int) -> str:
-    """Convert a SERVER_DATE packet to a line."""
+def game_to_lines(
+    days: int, companies: dict[int, str], clients: dict[int, int], game_tag: str, ts: int
+) -> list[str]:
+    """Build the game summary and the per-company player counts of one poll.
+
+    ``clients`` maps each connected client to the company it plays as.
+    """
     year, month, day = game_date_to_ymd(days)
+    players = sum(1 for company_id in clients.values() if company_id != SPECTATOR)
     fields = (
-        f"game_date={days}i,game_year={year}i,game_month={month}i,"
-        f"game_day={day}i,companies={companies}i"
+        f"game_date={days}i,game_year={year}i,game_month={month}i,game_day={day}i,"
+        f"companies={len(companies)}i,clients={len(clients)}i,players={players}i,"
+        f"spectators={len(clients) - players}i"
     )
-    return f"openttd_game,game={_escape_tag(game_tag)} {fields} {ts}"
+    lines = [f"openttd_game,game={_escape_tag(game_tag)} {fields} {ts}"]
+    for company_id, name in sorted(companies.items()):
+        online = sum(1 for playing_as in clients.values() if playing_as == company_id)
+        tags = _company_tags(game_tag, company_id, name)
+        lines.append(f"openttd_company_players,{tags} players_online={online}i {ts}")
+    return lines
 
 
 def msg_to_lines(msg: dict, game_tag: str, ts: int) -> list[str]:
@@ -660,6 +675,9 @@ class AdminClient:
         self._send_stream: Optional[AeadStream] = None
         self._recv_stream: Optional[AeadStream] = None
         self._companies: dict[int, str] = {}
+        # What the current poll has reported so far; reset when its date arrives.
+        self._polled_companies: set[int] = set()
+        self._polled_clients: dict[int, int] = {}
         self._lines: list[str] = []
 
     # ------------------------------------------------------------------ #
@@ -858,9 +876,11 @@ class AdminClient:
             if now >= next_poll:
                 if interval > 0:
                     # Company names first, so the metrics that follow are tagged correctly.
+                    # The date comes last: its answer marks the end of this poll.
                     self._poll(UpdateType.COMPANY_INFO, POLL_ALL)
                     self._poll(UpdateType.COMPANY_ECONOMY)
                     self._poll(UpdateType.COMPANY_STATS)
+                    self._poll(UpdateType.CLIENT_INFO, POLL_ALL)
                     self._poll(UpdateType.DATE)
                     next_poll = now + interval
                 else:
@@ -898,15 +918,29 @@ class AdminClient:
         elif ptype in (PktType.SERVER_COMPANY_INFO, PktType.SERVER_COMPANY_UPDATE):
             company_id = reader.read_uint8()
             self._companies[company_id] = reader.read_string()
+            self._polled_companies.add(company_id)
         elif ptype == PktType.SERVER_COMPANY_REMOVE:
             self._companies.pop(reader.read_uint8(), None)
+        elif ptype == PktType.SERVER_CLIENT_INFO:
+            client_id = reader.read_uint32()
+            reader.read_string()   # address
+            reader.read_string()   # name
+            reader.read_uint8()    # unused, formerly the language
+            reader.read_uint32()   # join date
+            if client_id != SERVER_CLIENT_ID:
+                self._polled_clients[client_id] = reader.read_uint8()
         elif ptype == PktType.SERVER_DATE:
-            self._lines.append(
-                date_to_line(
-                    reader.read_uint32(), len(self._companies),
-                    self._cfg.game_tag, self._writer.timestamp(),
-                )
+            days = reader.read_uint32()
+            # Companies that were not reported by this poll no longer exist.
+            self._companies = {
+                cid: name for cid, name in self._companies.items() if cid in self._polled_companies
+            }
+            self._lines += game_to_lines(
+                days, self._companies, self._polled_clients,
+                self._cfg.game_tag, self._writer.timestamp(),
             )
+            self._polled_companies = set()
+            self._polled_clients = {}
         elif ptype == PktType.SERVER_GAMESCRIPT:
             self._handle_gamescript(reader)
         elif ptype == PktType.SERVER_WELCOME:
@@ -914,6 +948,8 @@ class AdminClient:
         elif ptype == PktType.SERVER_NEW_GAME:
             log.info("Server started a new game")
             self._companies.clear()
+            self._polled_companies.clear()
+            self._polled_clients.clear()
         elif ptype == PktType.SERVER_SHUTDOWN:
             raise AdminError("Server is shutting down")
         elif ptype == PktType.SERVER_ERROR:
