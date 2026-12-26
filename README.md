@@ -6,10 +6,16 @@ InfluxDB, ready to be graphed in Grafana.
 The bridge is a small Python service that logs in to the OpenTTD **admin port**, polls
 company finances and fleet sizes, and writes them to InfluxDB (v1 or v2) as line
 protocol. It needs no changes to the game: no NewGRF, no GameScript and no savegame
-modification. An optional GameScript adds per-industry production metrics.
+modification.
+
+Given read access to the server's autosaves it also reports what the admin port cannot:
+the profit of every vehicle and line, the cargo waiting at every station, and what each
+company spends its money on. An optional GameScript adds per-industry production
+metrics.
 
 ```
 OpenTTD server ──admin port (encrypted)──▶ bridge ──HTTP line protocol──▶ InfluxDB ──▶ Grafana
+       └────────autosaves (read-only)────────┘
 ```
 
 Works with OpenTTD 14, 15 and 16 using the encrypted admin login, which is the only
@@ -28,8 +34,8 @@ docker run -d --name openttd-metrics --restart unless-stopped \
   ghcr.io/petrleocompel/openttd-metrics:latest
 ```
 
-A complete example stack with InfluxDB 2 and a provisioned Grafana dashboard is in
-[`deploy/`](deploy/):
+A complete example stack with InfluxDB 2 and Grafana with its dashboards provisioned is
+in [`deploy/`](deploy/):
 
 ```sh
 cd deploy
@@ -37,12 +43,21 @@ cp .env.example .env    # fill in the values
 docker compose up -d
 ```
 
-Grafana is then available on port 3000 with two provisioned dashboards:
+Grafana is then available on port 3000 with the dashboards from
+[`grafana-dashboards/`](grafana-dashboards/):
 
 - **OpenTTD Overview**: everything on one 1920×1080 screen. Server status, money,
   cargo, ratings, fleet composition and a table of current company standings.
+- **OpenTTD Lines**: which lines and vehicles lose money.
+- **OpenTTD Stations**: where passengers and cargo pile up, and which stations are
+  rated badly.
+- **OpenTTD Finances**: revenue and running costs per transport type, and what the rest
+  of the money was spent on.
+- **OpenTTD Fleet**: age, reliability and load of every vehicle.
 - **OpenTTD Metrics**: a longer, scrolling dashboard that also has the industry panel
   for the optional GameScript.
+
+Lines, Stations, Finances and Fleet need the [savegame metrics](#savegame-metrics).
 
 ## Preparing the OpenTTD server
 
@@ -97,6 +112,9 @@ All settings are environment variables.
 | `OTTD_SECRET_KEY` | | Hex X25519 secret key for key-based login. |
 | `OTTD_APP_NAME` | `Metrics Bridge` | Name shown in the server's admin list. |
 | `METRICS_INTERVAL` | `15` | Seconds between polls of company metrics. `0` disables polling and forwards GameScript messages only. |
+| `OTTD_SAVE_DIR` | | Directory the server writes its savegames to. Enables the [savegame metrics](#savegame-metrics). |
+| `OTTD_NEWGRF_DIR` | | The server's NewGRF directory. Only needed when the game uses a town name NewGRF. |
+| `SAVE_POLL_INTERVAL` | `15` | Seconds between checks for a new savegame. |
 | `GAME_TAG` | `default` | Value of the `game` tag on every point. Use one per server. |
 | `RECONNECT_DELAY` | `10` | Seconds to wait before reconnecting. |
 | `INFLUX_URL` | `http://localhost:8086` | InfluxDB base URL. |
@@ -109,6 +127,57 @@ All settings are environment variables.
 
 `auto` sends the password in plain text whenever the encrypted login fails, so prefer
 `secure` unless the server really is older than OpenTTD 14.
+
+## Savegame metrics
+
+The admin port reports company totals only. Which vehicle loses money, where cargo
+waits and what a company spends its money on exists only inside the game state, and
+OpenTTD writes that state to disk with every autosave. When `OTTD_SAVE_DIR` is set, the
+bridge reads the newest `*.sav` file in that directory (and below it) whenever one
+appears. It only ever reads: nothing is written to the savegame or its directory, and
+the running game is not touched.
+
+Mount the server's save directory read-only into the container:
+
+```yaml
+services:
+  bridge:
+    image: ghcr.io/petrleocompel/openttd-metrics:latest
+    environment:
+      OTTD_SAVE_DIR: /openttd/save
+      OTTD_NEWGRF_DIR: /openttd/newgrf   # only for town name NewGRFs
+    volumes:
+      - /path/to/openttd/save:/openttd/save:ro
+      - /path/to/openttd/newgrf:/openttd/newgrf:ro
+```
+
+Things to check:
+
+- **Autosave must be on.** `autosave_interval` in `openttd.cfg` is the number of minutes
+  between saves (10 by default). Metrics are as fresh as the last save, and a dedicated
+  server does not save while it is paused.
+- **File permissions.** The container runs as `nobody`. Autosaves are world-readable by
+  default; if the directory or the NewGRFs are not, run the bridge as the owner of the
+  files with `user: "1000:1000"`.
+- **SELinux.** If the directory belongs to another container and carries that
+  container's private label, give the bridge `security_opt: ["label=disable"]` rather
+  than relabelling the game server's files.
+- **Savegame format.** `lzma` (the default), `zlib` and `none` are supported.
+
+A **line** is what the player made a vehicle group for: all vehicles of a group form
+one line, named after the group. Vehicles that are not in a group form one line per
+route, named after the stations in their orders, so shared and copied orders both end
+up on the same line.
+
+Station names are rebuilt from the town they belong to. Custom names are stored in the
+savegame, and names generated by a town name NewGRF are regenerated from that NewGRF
+(hence `OTTD_NEWGRF_DIR`). Towns named by one of OpenTTD's built-in generators, whose
+name tables live inside the game, are reported as `Town #12`, and so are their
+stations. Cargo is named for the four default climates; with an industry NewGRF it is
+reported as `Cargo 3`.
+
+Tested with OpenTTD 16.0. Savegames of OpenTTD 12 and later use the same self-describing
+format and are read as far as their fields match.
 
 ## Metrics
 
@@ -155,6 +224,67 @@ Cargo counts are capped at 65535 by the admin protocol.
 | --- | --- |
 | `players_online` | Connected clients currently playing as this company. |
 
+### Savegame measurements
+
+Written once per savegame when `OTTD_SAVE_DIR` is set. All points of one savegame share
+its modification time as their timestamp. Profit is income minus running costs, as in
+the vehicle window; "last year" is the last finished game year.
+
+`openttd_vehicle`, tagged with `vehicle` (name), `vehicle_type` (`train`, `road`,
+`ship`, `aircraft`), `line`, `route` and `cargo` (what most of its capacity carries):
+
+| Field | Description |
+| --- | --- |
+| `profit_this_year`, `profit_last_year` | Profit of the running and of the last finished year. |
+| `value` | Current value of the whole consist. |
+| `age_days`, `max_age_days` | Age and design life in days. |
+| `build_year` | Year the vehicle was built. |
+| `reliability` | Current reliability in percent. |
+| `breakdowns` | Breakdowns since the last service. |
+| `capacity`, `load` | Total capacity of the consist and the cargo on board when the game was saved. |
+| `stopped`, `crashed` | `1` if the vehicle is stopped or is a wreck. |
+
+`openttd_line`, tagged with `line`, `vehicle_type` and `cargo` (`Mixed` when its
+vehicles carry different cargo):
+
+| Field | Description |
+| --- | --- |
+| `vehicles` | Number of vehicles on the line. |
+| `stations` | Number of different stations in its orders. |
+| `profit_this_year`, `profit_last_year` | Sum over its vehicles. |
+| `value`, `capacity`, `load` | Sum over its vehicles. |
+| `vehicles_losing` | Vehicles at least two years old that lost money last year. |
+| `worst_vehicle_profit` | Lowest `profit_last_year` among its vehicles. |
+| `oldest_vehicle_days` | Age of its oldest vehicle. |
+
+`openttd_station_cargo`, tagged with `station` and `cargo`, one point for every cargo a
+station has a rating for:
+
+| Field | Description |
+| --- | --- |
+| `waiting` | Units waiting at the station. |
+| `rating` | Station rating for this cargo in percent. |
+| `days_since_pickup` | Days since a vehicle last loaded this cargo. |
+
+`openttd_station`, tagged with `station`: `waiting` (all cargo together),
+`cargo_types`, `rating_min` and `rating_avg`.
+
+`openttd_company_expenses`, tagged with `category`, with the fields `this_year` and
+`last_year`. The categories are those of the finance window: `construction`,
+`new_vehicles`, `train_running`, `road_running`, `aircraft_running`, `ship_running`,
+`property`, `train_revenue`, `road_revenue`, `aircraft_revenue`, `ship_revenue`,
+`loan_interest` and `other`. Costs are positive and revenue is negative, as the game
+stores them.
+
+`openttd_company_cargo`, tagged with `cargo`: `delivered_last_quarter`.
+
+`openttd_savegame`, one point per savegame read: `save_version`, `game_date`,
+`vehicles`, `lines`, `stations`, and `towns_named` (`0` if some town names could not be
+rebuilt).
+
+Stations that belong to no company, such as oil rigs, are reported under the company
+name `Neutral`.
+
 ### `openttd_industry` and `openttd_company` (GameScript)
 
 Only written when the GameScript below is running.
@@ -194,6 +324,10 @@ on OpenTTD 16.
 | `the server did not accept the secure login` | The server is older than OpenTTD 14 (use `OTTD_AUTH=insecure`) or has no `admin_password`. |
 | `the server rejected the plain-text login` | Wrong password, or `allow_insecure_admin_login` is `false` (use `OTTD_AUTH=secure`). |
 | `InfluxDB HTTP error 401` | Wrong `INFLUX_TOKEN`, or the token cannot write to the bucket. |
+| `No *.sav files in ... yet` | `OTTD_SAVE_DIR` is not the server's save directory, or autosave is off. |
+| `Cannot list ...` or `Cannot read ...: Permission denied` | The container user cannot read the savegames; see [Savegame metrics](#savegame-metrics) for permissions and SELinux. |
+| `Skipping ...: cannot decompress` | The save was read while the game was still writing it. The next save is picked up normally. |
+| `Town names come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then towns and stations are numbered. |
 
 OpenTTD closes the admin connection without an error message when a login is rejected,
 so the bridge infers the reason from the point at which the connection was dropped.
@@ -212,6 +346,12 @@ economy, statistics, connected clients and the game date, converts the answers t
 them to InfluxDB in one write. GameScript messages are forwarded as they arrive. If the
 connection drops or the server stays silent for too long, the bridge reconnects.
 
+The savegame reader ([`savegame.py`](savegame.py)) runs in its own thread. Since OpenTTD
+12 a savegame describes its own layout: every table chunk starts with a header that
+names each field and its type. The reader decompresses the file, skips the map, and
+decodes only the tables it needs (vehicles, order lists, groups, stations, cargo
+packets, towns and companies), which takes a fraction of a second.
+
 ## Development
 
 ```sh
@@ -220,8 +360,9 @@ pip install -r requirements.txt pytest
 pytest
 ```
 
-The tests cover the cryptography against published test vectors and run the client
-against an in-process fake admin server.
+The tests cover the cryptography against published test vectors, run the client
+against an in-process fake admin server, and read savegames and NewGRFs that are built
+in memory.
 
 Run the bridge from source with the same environment variables as the container:
 

@@ -1,0 +1,954 @@
+"""Read-only OpenTTD savegame reader.
+
+The admin port only reports company totals. Everything finer than that -
+which vehicle or line loses money, where cargo piles up, what a company
+spends its money on - lives only inside the game state. OpenTTD writes
+that state to disk on every autosave, in a self-describing table format,
+so this module reads the newest savegame and turns it into metrics.
+
+Nothing is ever written to the savegame or its directory.
+
+Tested with OpenTTD 16.0 (savegame version 368). Any version with table
+chunk headers (OpenTTD 12.0 and later) is parsed; fields a version does
+not have are reported as zero.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import lzma
+import os
+import struct
+import tarfile
+import threading
+import time
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable, Optional
+
+log = logging.getLogger("metrics-bridge.savegame")
+
+# ---------------------------------------------------------------------------
+# Container and table chunks (saveload.cpp)
+# ---------------------------------------------------------------------------
+
+#: First savegame version with self-describing table chunks.
+MIN_SAVE_VERSION = 295
+
+_CH_RIFF, _CH_ARRAY, _CH_SPARSE_ARRAY, _CH_TABLE, _CH_SPARSE_TABLE = range(5)
+
+# VarFileType, low nibble of a field's type byte.
+_INT_FORMATS = {1: "b", 2: "B", 3: "h", 4: "H", 5: "i", 6: "I", 7: "q", 8: "Q", 9: "H"}
+_FT_STRING, _FT_STRUCT = 10, 11
+_FT_HAS_LENGTH = 0x10
+
+_INT_STRUCTS = {k: struct.Struct(">" + f) for k, f in _INT_FORMATS.items()}
+
+
+class SaveError(Exception):
+    """The file is not a savegame this reader understands."""
+
+
+class _Reader:
+    __slots__ = ("data", "pos")
+
+    def __init__(self, data: bytes):
+        self.data = data
+        self.pos = 0
+
+    def u8(self) -> int:
+        value = self.data[self.pos]
+        self.pos += 1
+        return value
+
+    def gamma(self) -> int:
+        """Variable-length integer, 1 to 5 bytes."""
+        i = self.u8()
+        if i & 0x80:
+            i &= ~0x80
+            if i & 0x40:
+                i &= ~0x40
+                if i & 0x20:
+                    i &= ~0x20
+                    if i & 0x10:
+                        i = self.u8()
+                    i = (i << 8) | self.u8()
+                i = (i << 8) | self.u8()
+            i = (i << 8) | self.u8()
+        return i
+
+    def take(self, n: int) -> bytes:
+        value = self.data[self.pos:self.pos + n]
+        if len(value) != n:
+            raise IndexError("savegame ends early")
+        self.pos += n
+        return value
+
+    def string(self) -> str:
+        return self.take(self.gamma()).decode("utf-8", "replace")
+
+
+def read_savegame(path: str | os.PathLike) -> tuple[int, bytes]:
+    """Return ``(savegame version, uncompressed chunk data)``."""
+    raw = Path(path).read_bytes()
+    if len(raw) < 8:
+        raise SaveError("file is too short to be a savegame")
+    tag = raw[:4]
+    version = struct.unpack(">H", raw[4:6])[0]
+    body = raw[8:]
+    try:
+        if tag == b"OTTX":
+            data = lzma.decompress(body)
+        elif tag == b"OTTZ":
+            data = zlib.decompress(body)
+        elif tag == b"OTTN":
+            data = body
+        elif tag in (b"OTTD", b"OTTS"):
+            name = "LZO" if tag == b"OTTD" else "Zstandard"
+            raise SaveError(
+                f"{name}-compressed savegames are not supported; "
+                "set savegame_format to lzma (the default) or zlib")
+        else:
+            raise SaveError("not an OpenTTD savegame")
+    except (lzma.LZMAError, zlib.error, EOFError) as exc:
+        # Usually a save that is still being written.
+        raise SaveError(f"cannot decompress: {exc}") from exc
+    if version < MIN_SAVE_VERSION:
+        raise SaveError(
+            f"savegame version {version} is too old "
+            f"(need {MIN_SAVE_VERSION}, OpenTTD 12.0 or later)")
+    return version, data
+
+
+def _read_header(r: _Reader) -> list[tuple[int, str, Optional[list]]]:
+    fields: list[list] = []
+    while True:
+        ftype = r.u8()
+        if ftype == 0:
+            break
+        fields.append([ftype, r.string(), None])
+    for f in fields:
+        if f[0] & 0xF == _FT_STRUCT:
+            f[2] = _read_header(r)
+    return [tuple(f) for f in fields]
+
+
+def _read_object(r: _Reader, fields: list) -> dict:
+    obj = {}
+    for ftype, name, sub in fields:
+        base = ftype & 0xF
+        if base == _FT_STRUCT:
+            obj[name] = [_read_object(r, sub) for _ in range(r.gamma())]
+        elif base == _FT_STRING:
+            obj[name] = r.string()
+        elif base not in _INT_STRUCTS:
+            raise SaveError(f"unknown field type {ftype:#x} for '{name}'")
+        elif ftype & _FT_HAS_LENGTH:
+            n = r.gamma()
+            fmt = _INT_FORMATS[base]
+            obj[name] = list(struct.unpack_from(f">{n}{fmt}", r.data, r.pos))
+            r.pos += n * _INT_STRUCTS[base].size
+        else:
+            s = _INT_STRUCTS[base]
+            obj[name] = s.unpack_from(r.data, r.pos)[0]
+            r.pos += s.size
+    return obj
+
+
+def read_chunks(data: bytes, wanted: Iterable[str]) -> dict[str, dict[int, dict]]:
+    """Parse the ``wanted`` table chunks into ``{chunk: {index: record}}``.
+
+    Other chunks (the map, mostly) are skipped without being decoded.
+    """
+    wanted = set(wanted)
+    out: dict[str, dict[int, dict]] = {name: {} for name in wanted}
+    r = _Reader(data)
+    try:
+        while True:
+            raw_id = r.take(4)
+            if raw_id == b"\0\0\0\0":
+                break
+            chunk_id = raw_id.decode("latin-1")
+            mode = r.u8()
+            ctype = mode & 0xF
+            if ctype == _CH_RIFF:
+                length = ((mode >> 4) << 24) | (r.u8() << 16)
+                length |= struct.unpack(">H", r.take(2))[0]
+                r.pos += length
+                continue
+            if ctype not in (_CH_ARRAY, _CH_SPARSE_ARRAY, _CH_TABLE, _CH_SPARSE_TABLE):
+                raise SaveError(f"chunk {chunk_id}: unknown chunk type {ctype}")
+            header = None
+            if ctype in (_CH_TABLE, _CH_SPARSE_TABLE):
+                end = r.gamma() - 1
+                end += r.pos
+                if chunk_id in wanted:
+                    header = _read_header(r)
+                r.pos = end
+            sparse = ctype in (_CH_SPARSE_ARRAY, _CH_SPARSE_TABLE)
+            rows = out.get(chunk_id)
+            index = 0
+            while True:
+                length = r.gamma()
+                if length == 0:
+                    break
+                end = r.pos + length - 1
+                if sparse:
+                    index = r.gamma()
+                if header is not None and length > 1:
+                    rows[index] = _read_object(r, header)
+                    if r.pos > end:
+                        raise SaveError(f"chunk {chunk_id}: record {index} overruns")
+                if not sparse:
+                    index += 1
+                r.pos = end
+    except (IndexError, struct.error) as exc:
+        raise SaveError(f"savegame is truncated or corrupt: {exc}") from exc
+    return out
+
+
+# ---------------------------------------------------------------------------
+# NewGRF town names (newgrf_townname.cpp, Action 0F)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class GrfTownNames:
+    grfid: int
+    #: Definition ids of the selectable styles, in file order.
+    styles: list[int] = field(default_factory=list)
+    #: definition id -> list of (bitstart, bitcount, maxprob, parts);
+    #: a part is (probability byte, text or referenced definition id).
+    partlists: dict[int, list] = field(default_factory=dict)
+
+    def generate(self, style: int, seed: int) -> str:
+        if not 0 <= style < len(self.styles):
+            return ""
+        return self._part(self.styles[style], seed, 0)
+
+    def _part(self, def_id: int, seed: int, depth: int) -> str:
+        if depth > 32:
+            return ""
+        text = ""
+        for bitstart, bitcount, maxprob, parts in self.partlists.get(def_id, ()):
+            bits = (seed >> bitstart) & ((1 << bitcount) - 1)
+            r = (bits * maxprob) >> bitcount
+            for prob, value in parts:
+                maxprob -= prob & 0x7F
+                if maxprob > r:
+                    continue
+                if prob & 0x80:
+                    text += self._part(value, seed, depth + 1)
+                else:
+                    text += value
+                break
+        return text
+
+
+def _grf_text(raw: bytes) -> str:
+    """Decode a NewGRF string, dropping control codes."""
+    if raw.startswith(b"\xc3\x9e"):  # U+00DE marks a UTF-8 string
+        text = raw[2:].decode("utf-8", "replace")
+    else:
+        text = raw.decode("latin-1")
+    return "".join(c for c in text if c >= " " and not 0x7B <= ord(c) <= 0x9F
+                   and not 0xE000 <= ord(c) <= 0xF8FF)
+
+
+def _grf_pseudo_sprites(data: bytes) -> Iterable[bytes]:
+    """Yield the pseudo sprites (the "code") of a GRF file."""
+    v2_magic = b"\x00\x00GRF\x82\x0d\x0a\x1a\x0a"
+    pos, size_len = 0, 2
+    if data.startswith(v2_magic):
+        pos, size_len = len(v2_magic) + 5, 4  # sprite offset u32, compression u8
+    while pos + size_len + 1 <= len(data):
+        size = int.from_bytes(data[pos:pos + size_len], "little")
+        pos += size_len
+        if size == 0:
+            return
+        kind = data[pos]
+        pos += 1
+        if kind == 0xFF:
+            yield data[pos:pos + size]
+            pos += size
+        elif kind == 0xFD and size_len == 4:
+            pos += size  # reference into the sprite section
+        else:
+            return  # a real sprite in a version 1 container: no town names past it
+
+
+def parse_grf_town_names(data: bytes) -> Optional[GrfTownNames]:
+    """Extract the town name generator of a GRF file, if it has one."""
+    names: Optional[GrfTownNames] = None
+    grfid = None
+
+    def cstring(buf: bytes, pos: int) -> tuple[bytes, int]:
+        end = buf.index(b"\0", pos)
+        return buf[pos:end], end + 1
+
+    for sprite in _grf_pseudo_sprites(data):
+        if not sprite:
+            continue
+        action = sprite[0]
+        if action == 0x08 and len(sprite) >= 6:
+            grfid = int.from_bytes(sprite[2:6], "little")
+            continue
+        if action != 0x0F or grfid is None:
+            continue
+        try:
+            if names is None:
+                names = GrfTownNames(grfid)
+            pos = 1
+            def_id = sprite[pos]
+            pos += 1
+            if def_id & 0x80:
+                def_id &= 0x7F
+                lang = sprite[pos]
+                pos += 1
+                while True:
+                    _, pos = cstring(sprite, pos)
+                    lang = sprite[pos]
+                    pos += 1
+                    if lang == 0:
+                        break
+                names.styles.append(def_id)
+            partlists = names.partlists.setdefault(def_id, [])
+            count = sprite[pos]
+            pos += 1
+            for _ in range(count):
+                texts, bitstart, bitcount = sprite[pos], sprite[pos + 1], sprite[pos + 2]
+                pos += 3
+                parts, maxprob = [], 0
+                for _ in range(texts):
+                    prob = sprite[pos]
+                    pos += 1
+                    if prob & 0x80:
+                        parts.append((prob, sprite[pos]))
+                        pos += 1
+                    else:
+                        raw, pos = cstring(sprite, pos)
+                        parts.append((prob, _grf_text(raw)))
+                    maxprob += prob & 0x7F
+                partlists.append((bitstart, bitcount, maxprob, parts))
+        except (IndexError, ValueError):
+            log.debug("Malformed town name definition in GRF %08x", grfid)
+            return None
+    return names if names and names.styles else None
+
+
+def _iter_grf_files(newgrf_dir: Path) -> Iterable[tuple[str, Callable[[], bytes]]]:
+    """Yield ``(lower-case name, reader)`` for GRFs in a directory and its tars."""
+    for path in sorted(newgrf_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        lower = path.name.lower()
+        try:
+            if lower.endswith(".grf"):
+                yield str(path.relative_to(newgrf_dir)).lower(), path.read_bytes
+            elif lower.endswith(".tar"):
+                with tarfile.open(path) as tar:
+                    for member in tar:
+                        if member.isfile() and member.name.lower().endswith(".grf"):
+                            handle = tar.extractfile(member)
+                            if handle is None:
+                                continue
+                            content = handle.read()
+                            yield (f"{path.name}/{member.name}".lower(),
+                                   lambda content=content: content)
+        except (OSError, tarfile.TarError) as exc:
+            log.debug("Cannot read %s: %s", path, exc)
+
+
+class TownNameCache:
+    """Finds and caches the NewGRF town name generators a game uses."""
+
+    #: GRFs larger than this are graphics sets, not town names.
+    MAX_GRF_SIZE = 4 * 1024 * 1024
+
+    def __init__(self, newgrf_dir: Optional[str | os.PathLike]):
+        self.newgrf_dir = Path(newgrf_dir) if newgrf_dir else None
+        self._cache: dict[int, Optional[GrfTownNames]] = {}
+
+    def get(self, grfid: int, filename: str = "") -> Optional[GrfTownNames]:
+        if grfid not in self._cache:
+            self._cache[grfid] = self._load(grfid, filename)
+            if self._cache[grfid] is None:
+                log.warning(
+                    "Town names come from NewGRF %08x, which was not found%s; "
+                    "towns and stations are reported by number",
+                    _swap32(grfid),
+                    f" in {self.newgrf_dir}" if self.newgrf_dir else
+                    " (OTTD_NEWGRF_DIR is not set)")
+        return self._cache[grfid]
+
+    def _load(self, grfid: int, filename: str) -> Optional[GrfTownNames]:
+        if self.newgrf_dir is None or not self.newgrf_dir.is_dir():
+            return None
+        wanted = filename.replace("\\", "/").lower()
+        candidates = list(_iter_grf_files(self.newgrf_dir))
+        # The file the savegame names first, everything else as a fallback.
+        candidates.sort(key=lambda item: item[0] != wanted)
+        for name, read in candidates:
+            try:
+                data = read()
+            except OSError:
+                continue
+            if len(data) > self.MAX_GRF_SIZE:
+                continue
+            names = parse_grf_town_names(data)
+            if names is not None and names.grfid == grfid:
+                log.info("Town names loaded from %s", name)
+                return names
+        return None
+
+
+def _swap32(value: int) -> int:
+    return int.from_bytes(value.to_bytes(4, "little"), "big")
+
+
+# ---------------------------------------------------------------------------
+# Game data model
+# ---------------------------------------------------------------------------
+
+VEHICLE_TYPES = {0: "train", 1: "road", 2: "ship", 3: "aircraft"}
+_VEHICLE_STRUCTS = {0: "train", 1: "roadveh", 2: "ship", 3: "aircraft"}
+_DEFAULT_VEHICLE_NAMES = {0: "Train", 1: "Road Vehicle", 2: "Ship", 3: "Aircraft"}
+_UNGROUPED = "Ungrouped"
+
+_VS_STOPPED = 1 << 1
+_VS_CRASHED = 1 << 7
+
+_OT_GOTO_STATION = 1
+_OT_IMPLICIT = 8
+
+_DEFAULT_GROUP_MIN = 0xFFFD  # ALL_GROUP, DEFAULT_GROUP, INVALID_GROUP
+
+_FACIL_WAYPOINT = 1 << 7
+_GES_RATING = 1 << 1  # cargo has been picked up here, so it has a rating
+
+_MAX_COMPANIES = 15
+
+#: Days a vehicle must exist before OpenTTD itself judges its profit.
+VEHICLE_PROFIT_MIN_AGE = 730
+
+# Default station names: string id -> format (lang/english.txt, ids 0x6006+).
+_STATION_NAMES = {
+    0x6006: "{town}", 0x6007: "{town} North", 0x6008: "{town} South",
+    0x6009: "{town} East", 0x600A: "{town} West", 0x600B: "{town} Central",
+    0x600C: "{town} Transfer", 0x600D: "{town} Halt", 0x600E: "{town} Valley",
+    0x600F: "{town} Heights", 0x6010: "{town} Woods", 0x6011: "{town} Lakeside",
+    0x6012: "{town} Exchange", 0x6013: "{town} Airport", 0x6014: "{town} Oilfield",
+    0x6015: "{town} Mines", 0x6016: "{town} Docks",
+    0x6020: "{town} Annexe", 0x6021: "{town} Sidings", 0x6022: "{town} Branch",
+    0x6023: "Upper {town}", 0x6024: "Lower {town}", 0x6025: "{town} Heliport",
+    0x6026: "{town} Forest", 0x6027: "{town} Station #{index}",
+}
+
+# Default cargo ids per climate (table/cargo_const.h).
+_CARGO_NAMES = {
+    0: ["Passengers", "Coal", "Mail", "Oil", "Livestock", "Goods", "Grain",
+        "Wood", "Iron Ore", "Steel", "Valuables"],
+    1: ["Passengers", "Coal", "Mail", "Oil", "Livestock", "Goods", "Wheat",
+        "Wood", "Paper", "Gold", "Food"],
+    2: ["Passengers", "Rubber", "Mail", "Oil", "Fruit", "Goods", "Maize",
+        "Wood", "Copper Ore", "Water", "Diamonds"],
+    3: ["Passengers", "Sugar", "Mail", "Toys", "Batteries", "Sweets", "Toffee",
+        "Cola", "Candyfloss", "Bubbles", "Plastic", "Fizzy Drinks"],
+}
+
+#: ExpensesType order of Company::yearly_expenses (economy_type.h).
+EXPENSE_CATEGORIES = [
+    "construction", "new_vehicles", "train_running", "road_running",
+    "aircraft_running", "ship_running", "property", "train_revenue",
+    "road_revenue", "aircraft_revenue", "ship_revenue", "loan_interest", "other",
+]
+
+
+@dataclass
+class Vehicle:
+    company: int
+    type: str            # train, road, ship, aircraft
+    cargo: str           # what most of its capacity carries
+    name: str
+    unit: int
+    group: str
+    line: str
+    route: str
+    profit_this_year: int
+    profit_last_year: int
+    value: int
+    age_days: int
+    max_age_days: int
+    reliability: int     # percent
+    breakdowns: int
+    capacity: int
+    load: int
+    stopped: bool
+    crashed: bool
+    build_year: int
+    order_list: int = 0
+
+
+@dataclass
+class Line:
+    company: int
+    type: str            # train, road, ship, aircraft
+    name: str
+    stations: int = 0
+    vehicles: list[Vehicle] = field(default_factory=list)
+
+
+@dataclass
+class StationCargo:
+    cargo: str
+    waiting: int
+    rating: int               # percent
+    days_since_pickup: int
+
+
+@dataclass
+class Station:
+    company: int
+    name: str
+    cargo: list[StationCargo] = field(default_factory=list)
+
+
+@dataclass
+class CompanyFinances:
+    company: int
+    name: str
+    #: category -> (this year, last year); costs positive, revenue negative.
+    expenses: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: cargo -> units delivered in the last finished quarter.
+    delivered: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class Snapshot:
+    version: int
+    game_days: int = 0
+    vehicles: list[Vehicle] = field(default_factory=list)
+    lines: list[Line] = field(default_factory=list)
+    stations: list[Station] = field(default_factory=list)
+    finances: list[CompanyFinances] = field(default_factory=list)
+    towns_named: bool = True
+
+
+_WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "CITY", "STNN", "CAPA",
+                  "VEHS", "ORDL", "GRPS", "PLYR")
+
+
+def parse_snapshot(path: str | os.PathLike,
+                   town_names: Optional[TownNameCache] = None) -> Snapshot:
+    """Read a savegame and extract vehicles, lines, stations and finances."""
+    version, data = read_savegame(path)
+    chunks = read_chunks(data, _WANTED_CHUNKS)
+    del data
+    snap = Snapshot(version=version)
+
+    for row in chunks["DATE"].values():
+        snap.game_days = row.get("date", 0)
+
+    cargo_names = _cargo_names(chunks)
+    towns = _town_names(chunks, town_names or TownNameCache(None), snap)
+    stations = _station_names(chunks, towns)
+    packets = {i: row.get("count", 0) for i, row in chunks["CAPA"].items()}
+
+    _read_stations(chunks, stations, packets, cargo_names, snap)
+    _read_vehicles(chunks, stations, packets, cargo_names, snap)
+    _read_finances(chunks, cargo_names, snap)
+    return snap
+
+
+def _cargo_names(chunks: dict) -> Callable[[int], str]:
+    landscape = 0
+    for row in chunks["PATS"].values():
+        landscape = row.get("game_creation.landscape", 0)
+    # An industry set redefines the cargo table; default names would be wrong.
+    names = [] if chunks["IIDS"] else _CARGO_NAMES.get(landscape, [])
+
+    def lookup(cargo: int) -> str:
+        return names[cargo] if cargo < len(names) else f"Cargo {cargo}"
+    return lookup
+
+
+def _town_names(chunks: dict, cache: TownNameCache, snap: Snapshot) -> dict[int, str]:
+    grf_files = {row.get("ident.grfid"): row.get("filename", "")
+                 for row in chunks["NGRF"].values()}
+    towns = {}
+    for index, row in chunks["CITY"].items():
+        name = row.get("name", "")
+        grfid = row.get("townnamegrfid", 0)
+        if not name and grfid:
+            generator = cache.get(grfid, grf_files.get(grfid, ""))
+            if generator is not None:
+                name = generator.generate(row.get("townnametype", 0),
+                                          row.get("townnameparts", 0))
+        if not name:
+            # Built-in generators are large tables inside OpenTTD itself.
+            name = f"Town #{index}"
+            snap.towns_named = False
+        towns[index] = name
+    return towns
+
+
+def _station_names(chunks: dict, towns: dict[int, str]) -> dict[int, str]:
+    names = {}
+    for index, row in chunks["STNN"].items():
+        base = _station_base(row)
+        if base is None:
+            continue
+        name = base.get("name", "")
+        if not name:
+            town = towns.get(base.get("town", 0) - 1, "")
+            fmt = _STATION_NAMES.get(base.get("string_id", 0))
+            if row.get("facilities", 0) & _FACIL_WAYPOINT:
+                name = f"{town} Waypoint #{index}" if town else f"Waypoint #{index}"
+            elif fmt and town:
+                name = fmt.format(town=town, index=index)
+            else:
+                name = f"Station #{index}"
+        names[index] = name
+    return names
+
+
+def _station_base(row: dict) -> Optional[dict]:
+    for kind in ("normal", "waypoint"):
+        for entry in row.get(kind, ()):
+            for base in entry.get("base", ()):
+                return base
+    return None
+
+
+def _read_stations(chunks, names, packets, cargo_name, snap: Snapshot) -> None:
+    for index, row in chunks["STNN"].items():
+        for normal in row.get("normal", ()):
+            base = (normal.get("base") or [{}])[0]
+            station = Station(company=base.get("owner", 0xFF), name=names[index])
+            for cargo_id, goods in enumerate(normal.get("goods", ())):
+                waiting = goods.get("cargo.reserved_count", 0)
+                for bucket in goods.get("cargo", ()):
+                    for ref in bucket.get("second", ()):
+                        waiting += packets.get(ref - 1, 0)
+                if not goods.get("status", 0) & _GES_RATING and not waiting:
+                    continue
+                station.cargo.append(StationCargo(
+                    cargo=cargo_name(cargo_id),
+                    waiting=waiting,
+                    rating=round(goods.get("rating", 0) * 100 / 255),
+                    # Counted in station rating ticks of 2.5 days.
+                    days_since_pickup=goods.get("time_since_pickup", 0) * 5 // 2,
+                ))
+            snap.stations.append(station)
+
+
+def _route_name(order_list: Optional[dict], stations: dict[int, str]) -> tuple[str, int]:
+    """Describe an order list by the stations it visits."""
+    if not order_list:
+        return "No orders", 0
+    orders = order_list.get("orders", ())
+    stops = [o.get("dest", 0) for o in orders if o.get("type", 0) & 0xF == _OT_GOTO_STATION]
+    if not stops:
+        stops = [o.get("dest", 0) for o in orders if o.get("type", 0) & 0xF == _OT_IMPLICIT]
+    unique = list(dict.fromkeys(stops))
+    if not unique:
+        return "No orders", 0
+    names = [stations.get(s, f"Station #{s}") for s in unique]
+    if len(names) > 3:
+        names = [names[0], names[1], "…", names[-1]]
+    return " → ".join(names), len(unique)
+
+
+def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot) -> None:
+    rows = chunks["VEHS"]
+    commons: dict[int, dict] = {}
+    for index, row in rows.items():
+        struct_name = _VEHICLE_STRUCTS.get(row.get("type"))
+        if struct_name is None:
+            continue
+        for entry in row.get(struct_name, ()):
+            for common in entry.get("common", ()):
+                commons[index] = common
+
+    groups = chunks["GRPS"]
+    order_lists = chunks["ORDL"]
+    by_list: dict[tuple, list[Vehicle]] = {}
+
+    for index, row in rows.items():
+        common = commons.get(index)
+        if common is None or common.get("unitnumber", 0) == 0:
+            continue  # wagons, articulated parts, aircraft shadows and rotors
+        vtype = row["type"]
+        owner = common.get("owner", 0xFF)
+
+        # Value, capacity and load are spread over the whole consist.
+        value = load = 0
+        capacities: dict[int, int] = {}
+        part, seen = index, set()
+        while part in commons and part not in seen:
+            seen.add(part)
+            c = commons[part]
+            value += c.get("value", 0)
+            if c.get("cargo_cap", 0):
+                cargo = c.get("cargo_type", 0)
+                capacities[cargo] = capacities.get(cargo, 0) + c["cargo_cap"]
+            load += sum(packets.get(ref - 1, 0) for ref in c.get("cargo.packets", ()))
+            part = c.get("next", 0) - 1
+        capacity = sum(capacities.values())
+        cargo = cargo_name(max(capacities, key=capacities.get)) if capacities else "None"
+
+        unit = common["unitnumber"]
+        group_id = common.get("group_id", 0xFFFF)
+        group = _UNGROUPED
+        if group_id < _DEFAULT_GROUP_MIN and group_id in groups:
+            g = groups[group_id]
+            group = g.get("name") or f"Group {g.get('number', group_id + 1)}"
+
+        order_ref = common.get("orders", 0)
+        vehicle = Vehicle(
+            company=owner,
+            type=VEHICLE_TYPES[vtype],
+            cargo=cargo,
+            name=common.get("name") or f"{_DEFAULT_VEHICLE_NAMES[vtype]} #{unit}",
+            unit=unit,
+            group=group,
+            line="",
+            route="",
+            profit_this_year=common.get("profit_this_year", 0) >> 8,
+            profit_last_year=common.get("profit_last_year", 0) >> 8,
+            value=value,
+            age_days=max(common.get("age", 0), 0),
+            max_age_days=common.get("max_age", 0),
+            reliability=round(common.get("reliability", 0) * 100 / 65536),
+            breakdowns=common.get("breakdowns_since_last_service", 0),
+            capacity=capacity,
+            load=load,
+            stopped=bool(common.get("vehstatus", 0) & _VS_STOPPED),
+            crashed=bool(common.get("vehstatus", 0) & _VS_CRASHED),
+            build_year=common.get("build_year", 0),
+            order_list=order_ref,
+        )
+        snap.vehicles.append(vehicle)
+        by_list.setdefault((owner, vtype, order_ref), []).append(vehicle)
+
+    # A line is what the player made a group for; vehicles left ungrouped
+    # form one line per route, so that shared and copied orders both count.
+    lines: dict[tuple, Line] = {}
+    for (owner, vtype, order_ref), vehicles in by_list.items():
+        route, stops = _route_name(order_lists.get(order_ref - 1), stations)
+        for v in vehicles:
+            v.route = route
+            v.line = route if v.group == _UNGROUPED else v.group
+            key = (owner, vtype, v.line)
+            line = lines.get(key)
+            if line is None:
+                line = lines[key] = Line(owner, VEHICLE_TYPES[vtype], v.line)
+            line.stations = max(line.stations, stops)
+            line.vehicles.append(v)
+    snap.lines = list(lines.values())
+
+
+def _read_finances(chunks, cargo_name, snap: Snapshot) -> None:
+    n = len(EXPENSE_CATEGORIES)
+    for index, row in chunks["PLYR"].items():
+        expenses = row.get("yearly_expenses", ())
+        finances = CompanyFinances(company=index, name=row.get("name", ""))
+        if len(expenses) >= 2 * n:
+            for i, category in enumerate(EXPENSE_CATEGORIES):
+                finances.expenses[category] = (expenses[i], expenses[n + i])
+        for quarter in row.get("old_economy", ())[:1]:
+            for cargo, amount in enumerate(quarter.get("delivered_cargo", ())):
+                if amount:
+                    finances.delivered[cargo_name(cargo)] = amount
+        snap.finances.append(finances)
+
+
+# ---------------------------------------------------------------------------
+# InfluxDB line protocol
+# ---------------------------------------------------------------------------
+
+def _tag(value: str) -> str:
+    """Escape a tag value the same way the bridge does."""
+    value = str(value).replace("\n", " ").replace("\r", " ")
+    return (value.replace("\\", "\\\\").replace(",", "\\,")
+            .replace("=", "\\=").replace(" ", "\\ ")) or "-"
+
+
+def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
+                      company_names: Optional[dict[int, str]] = None) -> list[str]:
+    """Convert a snapshot to line protocol. Every point shares ``ts``, so a
+    query can select "the latest snapshot" by timestamp."""
+    known = dict(company_names or {})
+    for f in snap.finances:
+        if f.name:
+            known.setdefault(f.company, f.name)
+
+    def company_tags(company: int) -> str:
+        if company >= _MAX_COMPANIES:
+            name = "Neutral"
+        else:
+            name = known.get(company) or f"Company {company + 1}"
+        return f"game={_tag(game_tag)},company_id={company},company_name={_tag(name)}"
+
+    suffix = f" {ts}" if ts else ""
+    out = []
+
+    for v in snap.vehicles:
+        out.append(
+            f"openttd_vehicle,{company_tags(v.company)},vehicle_type={v.type},"
+            f"vehicle={_tag(v.name)},line={_tag(v.line)},route={_tag(v.route)},"
+            f"cargo={_tag(v.cargo)} "
+            f"profit_this_year={v.profit_this_year}i,profit_last_year={v.profit_last_year}i,"
+            f"value={v.value}i,age_days={v.age_days}i,max_age_days={v.max_age_days}i,"
+            f"reliability={v.reliability}i,breakdowns={v.breakdowns}i,"
+            f"capacity={v.capacity}i,load={v.load}i,"
+            f"stopped={int(v.stopped)}i,crashed={int(v.crashed)}i,"
+            f"build_year={v.build_year}i{suffix}")
+
+    for line in snap.lines:
+        vs = line.vehicles
+        mature = [v for v in vs if v.age_days >= VEHICLE_PROFIT_MIN_AGE]
+        cargoes = {v.cargo for v in vs}
+        cargo = cargoes.pop() if len(cargoes) == 1 else "Mixed"
+        out.append(
+            f"openttd_line,{company_tags(line.company)},vehicle_type={line.type},"
+            f"line={_tag(line.name)},cargo={_tag(cargo)} "
+            f"vehicles={len(vs)}i,stations={line.stations}i,"
+            f"profit_this_year={sum(v.profit_this_year for v in vs)}i,"
+            f"profit_last_year={sum(v.profit_last_year for v in vs)}i,"
+            f"value={sum(v.value for v in vs)}i,"
+            f"capacity={sum(v.capacity for v in vs)}i,"
+            f"load={sum(v.load for v in vs)}i,"
+            f"vehicles_losing={sum(1 for v in mature if v.profit_last_year < 0)}i,"
+            f"worst_vehicle_profit={min(v.profit_last_year for v in vs)}i,"
+            f"oldest_vehicle_days={max(v.age_days for v in vs)}i{suffix}")
+
+    for station in snap.stations:
+        if not station.cargo:
+            continue
+        tags = f"{company_tags(station.company)},station={_tag(station.name)}"
+        for c in station.cargo:
+            out.append(
+                f"openttd_station_cargo,{tags},cargo={_tag(c.cargo)} "
+                f"waiting={c.waiting}i,rating={c.rating}i,"
+                f"days_since_pickup={c.days_since_pickup}i{suffix}")
+        out.append(
+            f"openttd_station,{tags} "
+            f"waiting={sum(c.waiting for c in station.cargo)}i,"
+            f"cargo_types={len(station.cargo)}i,"
+            f"rating_min={min(c.rating for c in station.cargo)}i,"
+            f"rating_avg={round(sum(c.rating for c in station.cargo) / len(station.cargo))}i"
+            f"{suffix}")
+
+    for f in snap.finances:
+        for category, (this_year, last_year) in f.expenses.items():
+            out.append(
+                f"openttd_company_expenses,{company_tags(f.company)},category={category} "
+                f"this_year={this_year}i,last_year={last_year}i{suffix}")
+        for cargo, amount in f.delivered.items():
+            out.append(
+                f"openttd_company_cargo,{company_tags(f.company)},cargo={_tag(cargo)} "
+                f"delivered_last_quarter={amount}i{suffix}")
+
+    out.append(
+        f"openttd_savegame,game={_tag(game_tag)} "
+        f"save_version={snap.version}i,game_date={snap.game_days}i,"
+        f"vehicles={len(snap.vehicles)}i,lines={len(snap.lines)}i,"
+        f"stations={len(snap.stations)}i,"
+        f"towns_named={int(snap.towns_named)}i{suffix}")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Watching the save directory
+# ---------------------------------------------------------------------------
+
+def newest_save(save_dir: Path) -> Optional[Path]:
+    """The most recently written ``*.sav`` below ``save_dir``."""
+    best, best_mtime = None, -1.0
+    try:
+        for path in save_dir.rglob("*.sav"):
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if mtime > best_mtime:
+                best, best_mtime = path, mtime
+    except OSError as exc:
+        log.warning("Cannot list %s: %s", save_dir, exc)
+    return best
+
+
+class SaveWatcher(threading.Thread):
+    """Publishes a snapshot whenever the game writes a new savegame."""
+
+    #: A save must be untouched this long before it is read, so that a file
+    #: the game is still writing is not picked up half-finished.
+    SETTLE_SECONDS = 3.0
+
+    def __init__(self, save_dir: str, write: Callable[[list[str]], bool],
+                 game_tag: str, *, newgrf_dir: Optional[str] = None,
+                 company_names: Optional[Callable[[], dict[int, str]]] = None,
+                 timestamp: Callable[[float], int] = int,
+                 poll_interval: float = 15.0,
+                 stop_event: Optional[threading.Event] = None):
+        super().__init__(name="save-watcher", daemon=True)
+        self.save_dir = Path(save_dir)
+        self.write = write
+        self.game_tag = game_tag
+        self.town_names = TownNameCache(newgrf_dir)
+        self.company_names = company_names or dict
+        self.timestamp = timestamp
+        self.poll_interval = poll_interval
+        self.stop_event = stop_event or threading.Event()
+        self._seen: Optional[tuple] = None
+        self._warned_empty = False
+
+    def run(self) -> None:
+        log.info("Reading savegames from %s", self.save_dir)
+        while not self.stop_event.is_set():
+            try:
+                self.poll()
+            except Exception:  # never let a bad save stop the watcher
+                log.exception("Unexpected error while reading a savegame")
+            self.stop_event.wait(self.poll_interval)
+
+    def poll(self) -> bool:
+        """Publish the newest save if it has not been published yet."""
+        path = newest_save(self.save_dir)
+        if path is None:
+            if not self._warned_empty:
+                log.warning("No *.sav files in %s yet; enable autosave on the server",
+                            self.save_dir)
+                self._warned_empty = True
+            return False
+        self._warned_empty = False
+        try:
+            stat = path.stat()
+        except OSError:
+            return False
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+        if key == self._seen or time.time() - stat.st_mtime < self.SETTLE_SECONDS:
+            return False
+
+        started = time.monotonic()
+        try:
+            snap = parse_snapshot(path, self.town_names)
+        except SaveError as exc:
+            log.warning("Skipping %s: %s", path.name, exc)
+            self._seen = key
+            return False
+        except OSError as exc:
+            log.warning("Cannot read %s: %s", path, exc)
+            return False
+
+        ts = str(self.timestamp(stat.st_mtime))
+        lines = snapshot_to_lines(snap, self.game_tag, ts, self.company_names())
+        if not self.write(lines):
+            return False  # keep it unseen, so it is retried on the next poll
+        self._seen = key
+        log.info("%s: %d vehicles on %d lines, %d stations (%d ms)",
+                 path.name, len(snap.vehicles), len(snap.lines), len(snap.stations),
+                 (time.monotonic() - started) * 1000)
+        return True

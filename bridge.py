@@ -21,6 +21,16 @@ Configuration (environment variables):
                        0 disables polling (GameScript
                        messages only)
 
+    OTTD_SAVE_DIR      Directory the server writes its   (default: unset)
+                       savegames to. When set, the newest
+                       save is read for per-vehicle, line,
+                       station and expense metrics
+    OTTD_NEWGRF_DIR    The server's NewGRF directory;    (default: unset)
+                       only needed when town names come
+                       from a NewGRF
+    SAVE_POLL_INTERVAL Seconds between checks for a new  (default: 15)
+                       savegame
+
     INFLUX_URL         InfluxDB base URL                 (default: http://localhost:8086)
     INFLUX_VERSION     "v1" or "v2"                      (default: v2)
     INFLUX_TOKEN       Token for v2 / "user:pass" for v1
@@ -44,6 +54,7 @@ import select
 import signal
 import socket
 import struct
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -51,7 +62,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 
 # ---------------------------------------------------------------------------
@@ -454,8 +465,10 @@ class InfluxWriter:
             )
             self._write_url = f"{cfg.url}/api/v2/write?{query}"
 
-    def timestamp(self) -> int:
-        return time.time_ns() // _PRECISION_DIVISORS[self._cfg.precision]
+    def timestamp(self, unix_seconds: Optional[float] = None) -> int:
+        """Now, or the given Unix time, in the configured precision."""
+        ns = time.time_ns() if unix_seconds is None else int(unix_seconds * 10**9)
+        return ns // _PRECISION_DIVISORS[self._cfg.precision]
 
     def _headers(self) -> dict:
         h = {"Content-Type": "text/plain; charset=utf-8"}
@@ -630,6 +643,9 @@ class BridgeConfig:
     game_tag: str = "default"
     reconnect_delay: float = 10
     metrics_interval: float = 15
+    save_dir: str = ""
+    newgrf_dir: str = ""
+    save_poll_interval: float = 15
 
     @classmethod
     def from_env(cls) -> "BridgeConfig":
@@ -657,6 +673,9 @@ class BridgeConfig:
             game_tag=os.getenv("GAME_TAG", "default"),
             reconnect_delay=float(os.getenv("RECONNECT_DELAY", "10")),
             metrics_interval=float(os.getenv("METRICS_INTERVAL", "15")),
+            save_dir=os.getenv("OTTD_SAVE_DIR", "").strip(),
+            newgrf_dir=os.getenv("OTTD_NEWGRF_DIR", "").strip(),
+            save_poll_interval=max(float(os.getenv("SAVE_POLL_INTERVAL", "15")), 1),
         )
 
 
@@ -683,6 +702,10 @@ class AdminClient:
     # ------------------------------------------------------------------ #
     # Public
     # ------------------------------------------------------------------ #
+
+    def company_names(self) -> dict[int, str]:
+        """Company names as last reported by the server (id -> name)."""
+        return dict(self._companies)
 
     def run_forever(self) -> None:
         while True:
@@ -1057,10 +1080,28 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    client = AdminClient(bridge_cfg, InfluxWriter(influx_cfg))
+    writer = InfluxWriter(influx_cfg)
+    client = AdminClient(bridge_cfg, writer)
+
+    stop = threading.Event()
+    if bridge_cfg.save_dir:
+        from savegame import SaveWatcher
+
+        SaveWatcher(
+            bridge_cfg.save_dir,
+            writer.write,
+            bridge_cfg.game_tag,
+            newgrf_dir=bridge_cfg.newgrf_dir or None,
+            company_names=client.company_names,
+            timestamp=writer.timestamp,
+            poll_interval=bridge_cfg.save_poll_interval,
+            stop_event=stop,
+        ).start()
+
     try:
         client.run_forever()
     finally:
+        stop.set()
         client.close()
         log.info("Stopped")
 
