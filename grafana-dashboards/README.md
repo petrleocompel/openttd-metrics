@@ -11,10 +11,20 @@ from the top right corner, keeping the selected game, companies and time range.
 | `openttd-stations.json` | OpenTTD Stations | Where do passengers and cargo pile up? Which stations are served badly? | Savegame |
 | `openttd-finances.json` | OpenTTD Finances | Which transport type pays for itself, and where does the rest of the money go? | Savegame |
 | `openttd-fleet.json` | OpenTTD Fleet | Which vehicles are old, unreliable, stopped or running empty? | Savegame |
+| `openttd-opportunities.json` | OpenTTD Opportunities | Where to build next: which towns and industries produce a lot and have little or none of it carried? | Savegame |
+| `openttd-cargo.json` | OpenTTD Cargo | Per cargo type: what the map produces, how much is carried, what waits, what the fleet can hold and what was delivered. | Savegame |
+| `openttd-company.json` | OpenTTD Company | How does the company develop from quarter to quarter: value, rating, cargo, cash, yearly result, local authority ratings? | Admin port, savegame for two panels |
+| `openttd-server.json` | OpenTTD Server | Is the game running, who is online, how long did people play, how big is the savegame? | Admin port, savegame for four panels |
 | `openttd-metrics.json` | OpenTTD Metrics | Long scrolling dashboard, with the industry panel for the optional GameScript. | Admin port, GameScript |
 
 Dashboards marked *Savegame* stay empty until the bridge reads the server's savegames;
 see [Savegame metrics](../README.md#savegame-metrics).
+
+Every dashboard is laid out for a server with a single company: no panel needs a second
+company to make sense. On a server with several, the *Company* variable narrows the
+dashboard down to one or more of them, charts draw one line per company, and tables get
+their rows per company. Towns and industries belong to nobody, so *Opportunities* has no
+company filter.
 
 ## Installing
 

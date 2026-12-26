@@ -17,6 +17,7 @@
   "timezone": "browser",
   "timepicker": {
     "refresh_intervals": [
+      "15s",
       "30s",
       "1m",
       "5m",
