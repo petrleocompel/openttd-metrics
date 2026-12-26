@@ -120,10 +120,15 @@ GOODS = [("status", "u8"), ("time_since_pickup", "u8"), ("rating", "u8"),
 STNN = [("facilities", "u8"), ("normal", [("base", BASE), ("goods", GOODS)]),
         ("waypoint", [("base", BASE)])]
 CAPA = [("count", "u16")]
-CITY = [("townnamegrfid", "u32"), ("townnametype", "u16"), ("townnameparts", "u32"), ("name", "str")]
+HISTORY = [("production", "u32"), ("transported", "u32")]
+CITY = [("townnamegrfid", "u32"), ("townnametype", "u16"), ("townnameparts", "u32"), ("name", "str"),
+        ("have_ratings", "u16"), ("ratings", "i16[]"), ("larger_town", "i8"),
+        ("supplied", [("cargo", "u8"), ("history", HISTORY)])]
+INDY = [("town", "u32"), ("type", "u8"),
+        ("produced", [("cargo", "u8"), ("history", HISTORY)])]
+DATE = [("date", "i32"), ("pause_mode", "u8")]
 PLYR = [("name", "str"), ("yearly_expenses", "i64[]"),
         ("old_economy", [("income", "i64"), ("delivered_cargo", "u32[]")])]
-DATE = [("date", "i32")]
 PATS = [("game_creation.landscape", "u8")]
 NGRF = [("filename", "str"), ("ident.grfid", "u32")]
 
@@ -131,6 +136,11 @@ NGRF = [("filename", "str"), ("ident.grfid", "u32")]
 def vehicle(kind: str, **common) -> dict:
     return {"type": ["train", "roadveh", "ship", "aircraft"].index(kind),
             kind: [{"common": [common]}]}
+
+
+def months(*records) -> list[dict]:
+    """A production history: (produced, transported) from the running month back."""
+    return [{"production": p, "transported": t} for p, t in records]
 
 
 def money(value: int) -> int:
@@ -149,11 +159,24 @@ def sample_save() -> bytes:
 
     return savegame(
         riff("MAPT", b"\x01" * 70000),   # the map: skipped, never decoded
-        table("DATE", DATE, {0: {"date": 715495}}),
+        table("DATE", DATE, {0: {"date": 715495, "pause_mode": 1}}),
         table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
         table("NGRF", NGRF, {}),
         table("IIDS", [("grfid", "u32")], {}),
-        table("CITY", CITY, {0: {"name": "Alpha"}, 2: {"name": "Gamma"}}),
+        table("CITY", CITY, {
+            0: {"name": "Alpha", "larger_town": 1, "have_ratings": 0b10, "ratings": [500, -200] + [500] * 13,
+                "supplied": [
+                    # running month, last month, then 13 older months: only 12 count
+                    {"cargo": 0, "history": months((9, 9), (100, 40), *[(10, 1)] * 11, (999, 999), (999, 999))},
+                    {"cargo": 2, "history": months((5, 0), (0, 0))},      # nothing produced
+                ]},
+            2: {"name": "Gamma"},
+        }),
+        table("INDY", INDY, {
+            0: {"town": 3, "type": 0, "produced": [{"cargo": 1, "history": months((1, 1), (80, 20), (70, 0))}]},
+            1: {"town": 1, "type": 1, "produced": []},
+            2: {"town": 1, "type": 200, "produced": [{"cargo": 30, "history": months((0, 0), (4, 4))}]},
+        }),
         table("CAPA", CAPA, {0: {"count": 40}, 1: {"count": 2}, 2: {"count": 300}, 3: {"count": 7}}),
         table("STNN", STNN, {
             0: {"facilities": 1, "normal": [{"base": [{"town": 1, "string_id": 0x6007, "owner": 0}],
@@ -211,10 +234,10 @@ def test_reads_wanted_chunks_and_skips_the_rest(save_path):
     version, data = sg.read_savegame(save_path)
     assert version == 368
     chunks = sg.read_chunks(data, ["CITY", "VEHS", "XXXX"])
-    assert chunks["CITY"] == {
-        0: {"townnamegrfid": 0, "townnametype": 0, "townnameparts": 0, "name": "Alpha"},
-        2: {"townnamegrfid": 0, "townnametype": 0, "townnameparts": 0, "name": "Gamma"},
-    }
+    assert sorted(chunks["CITY"]) == [0, 2]
+    assert chunks["CITY"][2] == {"townnamegrfid": 0, "townnametype": 0, "townnameparts": 0, "name": "Gamma",
+                                 "have_ratings": 0, "ratings": [], "larger_town": 0, "supplied": []}
+    assert chunks["CITY"][0]["supplied"][1] == {"cargo": 2, "history": months((5, 0), (0, 0))}
     assert sorted(chunks["VEHS"]) == [0, 1, 2, 3, 7]
     assert chunks["XXXX"] == {}
 
@@ -315,6 +338,28 @@ def test_finances(save_path):
     assert snap.game_days == 715495
 
 
+def test_towns(save_path):
+    snap = sg.parse_snapshot(save_path)
+    towns = {t.name: t for t in snap.towns}
+    assert set(towns) == {"Alpha", "Gamma"}
+    alpha = towns["Alpha"]
+    assert alpha.is_city and alpha.index == 0
+    assert alpha.ratings == {1: -200}                       # only companies the town has rated
+    assert alpha.cargo == [sg.Production("Passengers", 100, 40, 100 + 11 * 10, 40 + 11)]
+    assert towns["Gamma"].cargo == [] and towns["Gamma"].ratings == {}
+    assert snap.paused
+
+
+def test_industries(save_path):
+    snap = sg.parse_snapshot(save_path)
+    industries = {i.index: i for i in snap.industries}
+    assert (industries[0].name, industries[0].type) == ("Gamma Coal Mine", "Coal Mine")
+    assert industries[0].cargo == [sg.Production("Coal", 80, 20, 150, 20)]
+    assert (industries[1].name, industries[1].cargo) == ("Alpha Power Station", [])
+    assert industries[2].name == "Alpha Industry type 200"
+    assert industries[2].cargo[0].cargo == "Cargo 30"
+
+
 def test_towns_without_a_readable_name_are_numbered(tmp_path):
     path = tmp_path / "a.sav"
     path.write_bytes(savegame(
@@ -403,6 +448,7 @@ def test_town_names_are_found_inside_tar_archives(tmp_path):
 
 def test_line_protocol(save_path):
     snap = sg.parse_snapshot(save_path)
+    snap.file_size, snap.parse_ms = 1234, 56
     lines = sg.snapshot_to_lines(snap, "my game", "1700000000", {0: "Admin Name", 1: "Boats"})
     assert all(line.endswith(" 1700000000") for line in lines)
     by_measurement = {}
@@ -411,6 +457,7 @@ def test_line_protocol(save_path):
     assert {m: len(v) for m, v in by_measurement.items()} == {
         "openttd_vehicle": 4, "openttd_line": 3, "openttd_station_cargo": 2,
         "openttd_station": 1, "openttd_company_expenses": 13, "openttd_company_cargo": 2,
+        "openttd_town_cargo": 1, "openttd_town_rating": 1, "openttd_industry_cargo": 2,
         "openttd_savegame": 1,
     }
 
@@ -435,8 +482,19 @@ def test_line_protocol(save_path):
             "category=train_revenue this_year=8i,last_year=108i 1700000000") in lines
     assert ("openttd_company_cargo,game=my\\ game,company_id=0,company_name=Admin\\ Name,"
             "cargo=Coal delivered_last_quarter=4500i 1700000000") in lines
-    assert by_measurement["openttd_savegame"][0].startswith(
-        "openttd_savegame,game=my\\ game save_version=368i,game_date=715495i,vehicles=4i,lines=3i,stations=2i")
+    assert by_measurement["openttd_savegame"][0] == (
+        "openttd_savegame,game=my\\ game save_version=368i,game_date=715495i,paused=1i,file_size=1234i,"
+        "parse_ms=56i,vehicles=4i,lines=3i,stations=2i,towns=2i,industries=3i,towns_named=1i 1700000000")
+    assert by_measurement["openttd_town_cargo"] == [
+        "openttd_town_cargo,game=my\\ game,town=Alpha,town_id=0,cargo=Passengers produced_last_month=100i,"
+        "transported_last_month=40i,produced_year=210i,transported_year=51i,is_city=1i 1700000000"]
+    assert by_measurement["openttd_town_rating"] == [
+        "openttd_town_rating,game=my\\ game,company_id=1,company_name=Boats,town=Alpha,town_id=0 "
+        "rating=-200i 1700000000"]
+    assert by_measurement["openttd_industry_cargo"][0] == (
+        "openttd_industry_cargo,game=my\\ game,industry=Gamma\\ Coal\\ Mine,industry_id=0,"
+        "industry_type=Coal\\ Mine,cargo=Coal produced_last_month=80i,transported_last_month=20i,"
+        "produced_year=150i,transported_year=20i 1700000000")
 
 
 def test_company_name_falls_back_to_the_savegame_then_a_number(save_path):
@@ -483,6 +541,7 @@ def test_watcher_publishes_each_save_once(tmp_path):
     assert watcher.poll() is True
     assert len(written) == 1
     assert written[0][0].endswith(f" {int(mtime * 1000)}")   # stamped with the save time
+    assert f"file_size={new.stat().st_size}i" in written[0][-1]
     assert watcher.poll() is False                    # nothing new
     assert len(written) == 1
 

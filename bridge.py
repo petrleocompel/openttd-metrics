@@ -23,8 +23,9 @@ Configuration (environment variables):
 
     OTTD_SAVE_DIR      Directory the server writes its   (default: unset)
                        savegames to. When set, the newest
-                       save is read for per-vehicle, line,
-                       station and expense metrics
+                       save is read for vehicle, line,
+                       station, town, industry and
+                       expense metrics
     OTTD_NEWGRF_DIR    The server's NewGRF directory;    (default: unset)
                        only needed when town names come
                        from a NewGRF
@@ -62,7 +63,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.2.0"
+__version__ = "2.3.0"
 
 
 # ---------------------------------------------------------------------------

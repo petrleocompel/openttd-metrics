@@ -457,6 +457,23 @@ _CARGO_NAMES = {
         "Cola", "Candyfloss", "Bubbles", "Plastic", "Fizzy Drinks"],
 }
 
+# Default industry types (table/build_industry.h); the same ids in every climate.
+_INDUSTRY_NAMES = [
+    "Coal Mine", "Power Station", "Sawmill", "Forest", "Oil Refinery", "Oil Rig",
+    "Factory", "Printing Works", "Steel Mill", "Farm", "Copper Ore Mine", "Oil Wells",
+    "Bank", "Food Processing Plant", "Paper Mill", "Gold Mine", "Bank", "Diamond Mine",
+    "Iron Ore Mine", "Fruit Plantation", "Rubber Plantation", "Water Supply",
+    "Water Tower", "Factory", "Farm", "Lumber Mill", "Candyfloss Forest",
+    "Sweet Factory", "Battery Farm", "Cola Wells", "Toy Shop", "Toy Factory",
+    "Plastic Fountains", "Fizzy Drink Factory", "Bubble Generator", "Toffee Quarry",
+    "Sugar Mine",
+]
+
+# Production history (misc/history_type.hpp): record 0 is the running month,
+# record 1 the last finished month, records 1 to 12 the last twelve months.
+_LAST_MONTH = 1
+_LAST_YEAR = slice(1, 13)
+
 #: ExpensesType order of Company::yearly_expenses (economy_type.h).
 EXPENSE_CATEGORIES = [
     "construction", "new_vehicles", "train_running", "road_running",
@@ -525,9 +542,42 @@ class CompanyFinances:
 
 
 @dataclass
+class Production:
+    """Cargo produced by a town or an industry, and how much of it was taken away."""
+    cargo: str
+    produced_last_month: int
+    transported_last_month: int
+    produced_year: int
+    transported_year: int
+
+
+@dataclass
+class Town:
+    index: int
+    name: str
+    is_city: bool
+    cargo: list[Production] = field(default_factory=list)
+    #: company -> local authority rating, -1000 to 1000, where one exists.
+    ratings: dict[int, int] = field(default_factory=dict)
+
+
+@dataclass
+class Industry:
+    index: int
+    name: str
+    type: str
+    cargo: list[Production] = field(default_factory=list)
+
+
+@dataclass
 class Snapshot:
     version: int
     game_days: int = 0
+    paused: bool = False
+    file_size: int = 0
+    parse_ms: int = 0
+    towns: list[Town] = field(default_factory=list)
+    industries: list[Industry] = field(default_factory=list)
     vehicles: list[Vehicle] = field(default_factory=list)
     lines: list[Line] = field(default_factory=list)
     stations: list[Station] = field(default_factory=list)
@@ -535,7 +585,7 @@ class Snapshot:
     towns_named: bool = True
 
 
-_WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "CITY", "STNN", "CAPA",
+_WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "CITY", "INDY", "STNN", "CAPA",
                   "VEHS", "ORDL", "GRPS", "PLYR")
 
 
@@ -549,12 +599,15 @@ def parse_snapshot(path: str | os.PathLike,
 
     for row in chunks["DATE"].values():
         snap.game_days = row.get("date", 0)
+        snap.paused = bool(row.get("pause_mode", 0))
 
     cargo_names = _cargo_names(chunks)
     towns = _town_names(chunks, town_names or TownNameCache(None), snap)
     stations = _station_names(chunks, towns)
     packets = {i: row.get("count", 0) for i, row in chunks["CAPA"].items()}
 
+    _read_towns(chunks, towns, cargo_names, snap)
+    _read_industries(chunks, towns, cargo_names, snap)
     _read_stations(chunks, stations, packets, cargo_names, snap)
     _read_vehicles(chunks, stations, packets, cargo_names, snap)
     _read_finances(chunks, cargo_names, snap)
@@ -591,6 +644,55 @@ def _town_names(chunks: dict, cache: TownNameCache, snap: Snapshot) -> dict[int,
             snap.towns_named = False
         towns[index] = name
     return towns
+
+
+def _production(slots, cargo_name) -> list[Production]:
+    """Read the ``supplied`` / ``produced`` cargo slots of a town or industry."""
+    out = []
+    for slot in slots:
+        history = slot.get("history", ())
+        if len(history) <= _LAST_MONTH:
+            continue
+        year = history[_LAST_YEAR]
+        produced_year = sum(h.get("production", 0) for h in year)
+        if not produced_year:
+            continue
+        out.append(Production(
+            cargo=cargo_name(slot.get("cargo", 0)),
+            produced_last_month=history[_LAST_MONTH].get("production", 0),
+            transported_last_month=history[_LAST_MONTH].get("transported", 0),
+            produced_year=produced_year,
+            transported_year=sum(h.get("transported", 0) for h in year),
+        ))
+    return out
+
+
+def _read_towns(chunks, names, cargo_name, snap: Snapshot) -> None:
+    for index, row in chunks["CITY"].items():
+        town = Town(index=index, name=names[index], is_city=bool(row.get("larger_town", 0)),
+                    cargo=_production(row.get("supplied", ()), cargo_name))
+        rated = row.get("have_ratings", 0)
+        for company, rating in enumerate(row.get("ratings", ())[:_MAX_COMPANIES]):
+            if rated >> company & 1:
+                town.ratings[company] = rating
+        snap.towns.append(town)
+
+
+def _read_industries(chunks, towns, cargo_name, snap: Snapshot) -> None:
+    custom_types = bool(chunks["IIDS"])   # an industry NewGRF redefines the types
+    for index, row in chunks["INDY"].items():
+        kind = row.get("type", 0xFF)
+        if custom_types or kind >= len(_INDUSTRY_NAMES):
+            type_name = f"Industry type {kind}"
+        else:
+            type_name = _INDUSTRY_NAMES[kind]
+        town = towns.get(row.get("town", 0) - 1, "")
+        snap.industries.append(Industry(
+            index=index,
+            name=f"{town} {type_name}".strip(),
+            type=type_name,
+            cargo=_production(row.get("produced", ()), cargo_name),
+        ))
 
 
 def _station_names(chunks: dict, towns: dict[int, str]) -> dict[int, str]:
@@ -851,11 +953,35 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
                 f"openttd_company_cargo,{company_tags(f.company)},cargo={_tag(cargo)} "
                 f"delivered_last_quarter={amount}i{suffix}")
 
+    def production(p: Production) -> str:
+        return (f"produced_last_month={p.produced_last_month}i,"
+                f"transported_last_month={p.transported_last_month}i,"
+                f"produced_year={p.produced_year}i,transported_year={p.transported_year}i")
+
+    game = f"game={_tag(game_tag)}"
+    for town in snap.towns:
+        tags = f"{game},town={_tag(town.name)},town_id={town.index}"
+        for p in town.cargo:
+            out.append(f"openttd_town_cargo,{tags},cargo={_tag(p.cargo)} "
+                       f"{production(p)},is_city={int(town.is_city)}i{suffix}")
+        for company, rating in town.ratings.items():
+            out.append(f"openttd_town_rating,{company_tags(company)},town={_tag(town.name)},"
+                       f"town_id={town.index} rating={rating}i{suffix}")
+
+    for industry in snap.industries:
+        for p in industry.cargo:
+            out.append(
+                f"openttd_industry_cargo,{game},industry={_tag(industry.name)},"
+                f"industry_id={industry.index},industry_type={_tag(industry.type)},"
+                f"cargo={_tag(p.cargo)} {production(p)}{suffix}")
+
     out.append(
-        f"openttd_savegame,game={_tag(game_tag)} "
+        f"openttd_savegame,{game} "
         f"save_version={snap.version}i,game_date={snap.game_days}i,"
+        f"paused={int(snap.paused)}i,file_size={snap.file_size}i,parse_ms={snap.parse_ms}i,"
         f"vehicles={len(snap.vehicles)}i,lines={len(snap.lines)}i,"
-        f"stations={len(snap.stations)}i,"
+        f"stations={len(snap.stations)}i,towns={len(snap.towns)}i,"
+        f"industries={len(snap.industries)}i,"
         f"towns_named={int(snap.towns_named)}i{suffix}")
     return out
 
@@ -943,12 +1069,14 @@ class SaveWatcher(threading.Thread):
             log.warning("Cannot read %s: %s", path, exc)
             return False
 
+        snap.file_size = stat.st_size
+        snap.parse_ms = int((time.monotonic() - started) * 1000)
         ts = str(self.timestamp(stat.st_mtime))
         lines = snapshot_to_lines(snap, self.game_tag, ts, self.company_names())
         if not self.write(lines):
             return False  # keep it unseen, so it is retried on the next poll
         self._seen = key
-        log.info("%s: %d vehicles on %d lines, %d stations (%d ms)",
+        log.info("%s: %d vehicles on %d lines, %d stations, %d towns, %d industries (%d ms)",
                  path.name, len(snap.vehicles), len(snap.lines), len(snap.stations),
-                 (time.monotonic() - started) * 1000)
+                 len(snap.towns), len(snap.industries), snap.parse_ms)
         return True
