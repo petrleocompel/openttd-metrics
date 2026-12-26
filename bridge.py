@@ -1,0 +1,1033 @@
+#!/usr/bin/env python3
+"""
+OpenTTD Metrics Bridge
+======================
+Connects to the OpenTTD admin port, collects company metrics and GameScript
+JSON messages, and writes them to InfluxDB (v1 or v2) using the line protocol.
+
+Works with OpenTTD 14, 15 and 16 using the encrypted admin login
+(AdminJoinSecure), and with older servers using the legacy plain-text login.
+
+Configuration (environment variables):
+    OTTD_HOST          OpenTTD server host               (default: localhost)
+    OTTD_PORT          OpenTTD *admin* port              (default: 3977)
+    OTTD_PASSWORD      Admin password (admin_password)   (required unless a key is used)
+    OTTD_AUTH          "secure", "insecure" or "auto"    (default: secure)
+    OTTD_SECRET_KEY    Hex X25519 secret key for         (default: unset)
+                       admin_authorized_keys login
+    OTTD_APP_NAME      Name shown in OpenTTD admin list  (default: "Metrics Bridge")
+
+    METRICS_INTERVAL   Seconds between company polls;    (default: 15)
+                       0 disables polling (GameScript
+                       messages only)
+
+    INFLUX_URL         InfluxDB base URL                 (default: http://localhost:8086)
+    INFLUX_VERSION     "v1" or "v2"                      (default: v2)
+    INFLUX_TOKEN       Token for v2 / "user:pass" for v1
+    INFLUX_ORG         v2 organisation                   (default: openttd)
+    INFLUX_BUCKET      v2 bucket / v1 database           (default: openttd)
+    INFLUX_PRECISION   Time precision "s" or "ms"        (default: s)
+
+    GAME_TAG           Tag added to every metric to      (default: default)
+                       identify the server instance
+    LOG_LEVEL          Logging level                     (default: INFO)
+    RECONNECT_DELAY    Seconds between reconnect tries   (default: 10)
+"""
+
+import base64
+import datetime
+import hashlib
+import json
+import logging
+import os
+import select
+import signal
+import socket
+import struct
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Optional
+
+__version__ = "2.0.0"
+
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)-8s %(message)s",
+)
+log = logging.getLogger("metrics-bridge")
+
+
+# ---------------------------------------------------------------------------
+# Admin port constants (from OpenTTD src/network/core/tcp_admin.h)
+# ---------------------------------------------------------------------------
+
+class PktType:
+    # Admin → Server
+    ADMIN_JOIN             = 0
+    ADMIN_QUIT             = 1
+    ADMIN_UPDATE_FREQUENCY = 2
+    ADMIN_POLL             = 3
+    ADMIN_PING             = 7
+    ADMIN_JOIN_SECURE      = 9
+    ADMIN_AUTH_RESPONSE    = 10
+
+    # Server → Admin (values ≥ 100)
+    SERVER_FULL            = 100
+    SERVER_BANNED          = 101
+    SERVER_ERROR           = 102
+    SERVER_PROTOCOL        = 103
+    SERVER_WELCOME         = 104
+    SERVER_NEW_GAME        = 105
+    SERVER_SHUTDOWN        = 106
+    SERVER_DATE            = 107
+    SERVER_COMPANY_INFO    = 114
+    SERVER_COMPANY_UPDATE  = 115
+    SERVER_COMPANY_REMOVE  = 116
+    SERVER_COMPANY_ECONOMY = 117
+    SERVER_COMPANY_STATS   = 118
+    SERVER_GAMESCRIPT      = 124
+    SERVER_PONG            = 126
+    SERVER_AUTH_REQUEST    = 128
+    SERVER_ENABLE_ENC      = 129
+
+
+class UpdateType:
+    DATE            = 0
+    CLIENT_INFO     = 1
+    COMPANY_INFO    = 2
+    COMPANY_ECONOMY = 3
+    COMPANY_STATS   = 4
+    CHAT            = 5
+    CONSOLE         = 6
+    CMD_NAMES       = 7
+    CMD_LOGGING     = 8
+    GAMESCRIPT      = 9
+
+
+class UpdateFrequency:
+    # Bit positions in the AdminUpdateFrequencies bitset
+    POLL      = 1 << 0
+    DAILY     = 1 << 1
+    WEEKLY    = 1 << 2
+    MONTHLY   = 1 << 3
+    QUARTERLY = 1 << 4
+    ANNUALLY  = 1 << 5
+    AUTOMATIC = 1 << 6
+
+
+class AuthMethod:
+    # NetworkAuthenticationMethod (src/network/network_crypto.h)
+    X25519_KEY_EXCHANGE_ONLY = 0   # never accepted on the admin port
+    X25519_PAKE              = 1   # password
+    X25519_AUTHORIZED_KEY    = 2   # admin_authorized_keys
+
+
+class ErrorCode:
+    # NetworkErrorCode (src/network/network_type.h)
+    ILLEGAL_PACKET = 4
+    NOT_AUTHORIZED = 7
+    WRONG_PASSWORD = 11
+    NO_AUTH_METHOD = 23
+
+    NAMES = {
+        0: "general error",
+        4: "illegal packet",
+        7: "not authorized (plain-text admin login is disabled: allow_insecure_admin_login = false)",
+        8: "packet not expected",
+        11: "wrong password",
+        13: "kicked",
+        15: "server full",
+        17: "timeout waiting for password",
+        23: "no authentication method available (is admin_password set on the server?)",
+    }
+
+    @classmethod
+    def describe(cls, code: int) -> str:
+        return f"{cls.NAMES.get(code, 'unknown error')} (code {code})"
+
+
+POLL_ALL = 0xFFFFFFFF
+
+
+class AdminError(ConnectionError):
+    """The admin port refused us or the connection is unusable."""
+
+
+class AuthRejected(AdminError):
+    """The server rejected our credentials; retrying another method will not help."""
+
+
+# ---------------------------------------------------------------------------
+# Packet I/O helpers
+# ---------------------------------------------------------------------------
+
+class PacketReader:
+    """Reads typed values from a raw bytes buffer (little-endian)."""
+
+    def __init__(self, data: bytes) -> None:
+        self._buf = data
+        self._pos = 0
+
+    def remaining(self) -> int:
+        return len(self._buf) - self._pos
+
+    def _unpack(self, fmt: str, size: int) -> int:
+        if self.remaining() < size:
+            raise ValueError("packet is shorter than expected")
+        v = struct.unpack_from(fmt, self._buf, self._pos)[0]
+        self._pos += size
+        return v
+
+    def read_uint8(self) -> int:
+        return self._unpack("<B", 1)
+
+    def read_uint16(self) -> int:
+        return self._unpack("<H", 2)
+
+    def read_uint32(self) -> int:
+        return self._unpack("<I", 4)
+
+    def read_uint64(self) -> int:
+        return self._unpack("<Q", 8)
+
+    def read_int64(self) -> int:
+        return self._unpack("<q", 8)
+
+    def read_bool(self) -> bool:
+        return self.read_uint8() != 0
+
+    def read_bytes(self, n: int) -> bytes:
+        if self.remaining() < n:
+            raise ValueError("packet is shorter than expected")
+        v = self._buf[self._pos:self._pos + n]
+        self._pos += n
+        return v
+
+    def read_string(self) -> str:
+        end = self._buf.find(b"\x00", self._pos)
+        if end < 0:
+            raise ValueError("unterminated string in packet")
+        s = self._buf[self._pos:end].decode("utf-8", errors="replace")
+        self._pos = end + 1
+        return s
+
+
+class PacketBuilder:
+    """Builds the payload of a packet (everything after the type byte)."""
+
+    def __init__(self) -> None:
+        self._buf = bytearray()
+
+    def uint8(self, v: int) -> "PacketBuilder":
+        self._buf += struct.pack("<B", v)
+        return self
+
+    def uint16(self, v: int) -> "PacketBuilder":
+        self._buf += struct.pack("<H", v)
+        return self
+
+    def uint32(self, v: int) -> "PacketBuilder":
+        self._buf += struct.pack("<I", v)
+        return self
+
+    def string(self, s: str) -> "PacketBuilder":
+        self._buf += s.encode("utf-8") + b"\x00"
+        return self
+
+    def raw(self, data: bytes) -> "PacketBuilder":
+        self._buf += data
+        return self
+
+    def build(self) -> bytes:
+        return bytes(self._buf)
+
+
+# ---------------------------------------------------------------------------
+# Cryptography for the secure admin login (OpenTTD ≥ 14)
+#
+# OpenTTD uses Monocypher: an X25519 key exchange, BLAKE2b to derive the
+# session keys (mixing in the password), and XChaCha20-Poly1305 to encrypt
+# every packet after the handshake. The key is ratcheted after each packet.
+# ---------------------------------------------------------------------------
+
+KEY_SIZE = 32
+NONCE_SIZE = 24
+MAC_SIZE = 16
+KEY_EXCHANGE_MESSAGE_SIZE = 8
+
+_CHACHA_CONSTANTS = struct.unpack("<4I", b"expand 32-byte k")
+
+
+def _require_cryptography():
+    try:
+        import cryptography  # noqa: F401
+    except ImportError as exc:  # pragma: no cover - depends on the environment
+        raise AdminError(
+            "The secure admin login needs the 'cryptography' package "
+            "(pip install cryptography), or set OTTD_AUTH=insecure for old servers"
+        ) from exc
+
+
+def _chacha20(key: bytes, nonce8: bytes, counter: int, data: bytes) -> bytes:
+    """ChaCha20 in the original (DJB) layout: 64-bit counter, 64-bit nonce."""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+
+    iv = struct.pack("<Q", counter) + nonce8
+    return Cipher(algorithms.ChaCha20(key, iv), mode=None).encryptor().update(data)
+
+
+def hchacha20(key: bytes, nonce16: bytes) -> bytes:
+    """HChaCha20: derives the XChaCha20 sub-key from a key and 16 nonce bytes.
+
+    The ChaCha20 block function outputs ``rounds(state) + state``; HChaCha20 is
+    words 0-3 and 12-15 of ``rounds(state)``, so it is recovered from one
+    keystream block by subtracting the known initial state.
+    """
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+
+    block = Cipher(algorithms.ChaCha20(key, nonce16), mode=None).encryptor().update(bytes(64))
+    words = struct.unpack("<16I", block)
+    nonce_words = struct.unpack("<4I", nonce16)
+    out = [(words[i] - _CHACHA_CONSTANTS[i]) & 0xFFFFFFFF for i in range(4)]
+    out += [(words[12 + i] - nonce_words[i]) & 0xFFFFFFFF for i in range(4)]
+    return struct.pack("<8I", *out)
+
+
+def _poly1305_tag(auth_key: bytes, ad: bytes, ciphertext: bytes) -> bytes:
+    from cryptography.hazmat.primitives import poly1305
+
+    def pad16(data: bytes) -> bytes:
+        return bytes(-len(data) % 16)
+
+    mac = poly1305.Poly1305(auth_key)
+    mac.update(ad + pad16(ad) + ciphertext + pad16(ciphertext))
+    mac.update(struct.pack("<QQ", len(ad), len(ciphertext)))
+    return mac.finalize()
+
+
+class AeadStream:
+    """Monocypher's incremental XChaCha20-Poly1305 (crypto_aead_init_x/write/read).
+
+    The first message is plain XChaCha20-Poly1305; after every message the key
+    is replaced by the second half of the ChaCha20 block that produced the
+    Poly1305 key, so each packet is encrypted with a fresh key.
+    """
+
+    def __init__(self, key: bytes, nonce: bytes) -> None:
+        if len(key) != KEY_SIZE or len(nonce) != NONCE_SIZE:
+            raise ValueError("invalid key or nonce size")
+        self._key = hchacha20(key, nonce[:16])
+        self._nonce = nonce[16:]
+
+    def encrypt(self, plaintext: bytes, ad: bytes = b"") -> tuple[bytes, bytes]:
+        """Returns (mac, ciphertext)."""
+        block = _chacha20(self._key, self._nonce, 0, bytes(64))
+        ciphertext = _chacha20(self._key, self._nonce, 1, plaintext)
+        mac = _poly1305_tag(block[:32], ad, ciphertext)
+        self._key = block[32:]
+        return mac, ciphertext
+
+    def decrypt(self, mac: bytes, ciphertext: bytes, ad: bytes = b"") -> bytes:
+        import hmac
+
+        block = _chacha20(self._key, self._nonce, 0, bytes(64))
+        if not hmac.compare_digest(mac, _poly1305_tag(block[:32], ad, ciphertext)):
+            raise AdminError("Packet authentication failed (corrupt or tampered data)")
+        plaintext = _chacha20(self._key, self._nonce, 1, ciphertext)
+        self._key = block[32:]
+        return plaintext
+
+
+class KeyExchange:
+    """Client side of OpenTTD's X25519 authentication (PAKE and authorized key)."""
+
+    def __init__(self, secret_key: Optional[bytes] = None) -> None:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+        if secret_key is None:
+            self._secret = X25519PrivateKey.generate()
+        else:
+            self._secret = X25519PrivateKey.from_private_bytes(secret_key)
+        self.public_key = self._secret.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        self._client_to_server = b""
+        self._server_to_client = b""
+
+    def respond(self, server_public_key: bytes, nonce: bytes, extra_payload: bytes) -> bytes:
+        """Derives the session keys and builds the authentication response.
+
+        ``extra_payload`` is the password for PAKE and empty for authorized keys.
+        A server that does not know it derives different keys and fails to
+        verify our response, without the password ever being transmitted.
+        """
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+
+        try:
+            shared = self._secret.exchange(X25519PublicKey.from_public_bytes(server_public_key))
+        except ValueError as exc:
+            raise AdminError("Server sent an invalid public key") from exc
+
+        keys = hashlib.blake2b(
+            shared + server_public_key + self.public_key + extra_payload, digest_size=64
+        ).digest()
+        self._client_to_server, self._server_to_client = keys[:KEY_SIZE], keys[KEY_SIZE:]
+
+        message = os.urandom(KEY_EXCHANGE_MESSAGE_SIZE)
+        mac, ciphertext = AeadStream(self._client_to_server, nonce).encrypt(message, ad=self.public_key)
+        return self.public_key + mac + ciphertext
+
+    def streams(self, encryption_nonce: bytes) -> tuple[AeadStream, AeadStream]:
+        """Returns the (send, receive) packet encryption streams."""
+        return (
+            AeadStream(self._client_to_server, encryption_nonce),
+            AeadStream(self._server_to_client, encryption_nonce),
+        )
+
+
+# ---------------------------------------------------------------------------
+# InfluxDB writer
+# ---------------------------------------------------------------------------
+
+def _escape_tag(value: str) -> str:
+    """Escape special characters in InfluxDB tag values."""
+    value = value.replace("\n", " ").replace("\r", " ")
+    return value.replace("\\", "\\\\").replace(",", "\\,").replace("=", "\\=").replace(" ", "\\ ")
+
+
+def _to_int(value) -> int:
+    """Coerce a (possibly non-integer) JSON value to an integer field."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+_PRECISION_DIVISORS = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
+
+
+@dataclass
+class InfluxConfig:
+    url: str = "http://localhost:8086"
+    version: str = "v2"
+    token: str = ""
+    org: str = "openttd"
+    bucket: str = "openttd"
+    precision: str = "s"
+
+    @classmethod
+    def from_env(cls) -> "InfluxConfig":
+        cfg = cls(
+            url=os.getenv("INFLUX_URL", "http://localhost:8086").rstrip("/"),
+            version=os.getenv("INFLUX_VERSION", "v2"),
+            token=os.getenv("INFLUX_TOKEN", ""),
+            org=os.getenv("INFLUX_ORG", "openttd"),
+            bucket=os.getenv("INFLUX_BUCKET", "openttd"),
+            precision=os.getenv("INFLUX_PRECISION", "s"),
+        )
+        if cfg.precision not in _PRECISION_DIVISORS:
+            raise SystemExit(f"INFLUX_PRECISION must be one of {', '.join(_PRECISION_DIVISORS)}")
+        return cfg
+
+
+class InfluxWriter:
+    def __init__(self, cfg: InfluxConfig) -> None:
+        self._cfg = cfg
+        if cfg.version == "v1":
+            query = urllib.parse.urlencode({"db": cfg.bucket, "precision": cfg.precision})
+            self._write_url = f"{cfg.url}/write?{query}"
+        else:
+            query = urllib.parse.urlencode(
+                {"org": cfg.org, "bucket": cfg.bucket, "precision": cfg.precision}
+            )
+            self._write_url = f"{cfg.url}/api/v2/write?{query}"
+
+    def timestamp(self) -> int:
+        return time.time_ns() // _PRECISION_DIVISORS[self._cfg.precision]
+
+    def _headers(self) -> dict:
+        h = {"Content-Type": "text/plain; charset=utf-8"}
+        if self._cfg.token:
+            if self._cfg.version == "v1":
+                encoded = base64.b64encode(self._cfg.token.encode()).decode()
+                h["Authorization"] = f"Basic {encoded}"
+            else:
+                h["Authorization"] = f"Token {self._cfg.token}"
+        return h
+
+    def write(self, lines: list[str]) -> bool:
+        if not lines:
+            return True
+        body = "\n".join(lines).encode("utf-8")
+        req = urllib.request.Request(
+            self._write_url,
+            data=body,
+            headers=self._headers(),
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status not in (200, 204):
+                    log.warning("InfluxDB returned HTTP %s", resp.status)
+                    return False
+        except urllib.error.HTTPError as exc:
+            log.error("InfluxDB HTTP error %s: %s", exc.code, exc.read().decode("utf-8", "replace"))
+            return False
+        except (urllib.error.URLError, OSError) as exc:
+            log.error("InfluxDB connection error: %s", getattr(exc, "reason", exc))
+            return False
+        return True
+
+
+# ---------------------------------------------------------------------------
+# Metrics → line protocol conversion
+# ---------------------------------------------------------------------------
+
+VEHICLE_FIELDS = ("trains", "lorries", "buses", "planes", "ships")
+STATION_FIELDS = ("train_stations", "lorry_stations", "bus_stops", "airports", "harbours")
+
+_DAYS_PER_400_YEARS = 146097
+
+
+def game_date_to_ymd(days: int) -> tuple[int, int, int]:
+    """Convert an OpenTTD calendar date (days since 1 January of year 0) to Y/M/D."""
+    # Python's calendar starts at year 1; shift by one 400-year Gregorian cycle.
+    d = datetime.date.fromordinal(days - 365 + _DAYS_PER_400_YEARS)
+    return d.year - 400, d.month, d.day
+
+
+def _company_tags(game_tag: str, company_id: int, name: str) -> str:
+    return f"game={_escape_tag(game_tag)},company_id={company_id},company_name={_escape_tag(name)}"
+
+
+def economy_to_line(reader: PacketReader, names: dict[int, str], game_tag: str, ts: int) -> str:
+    """Convert a SERVER_COMPANY_ECONOMY packet to a line."""
+    company_id = reader.read_uint8()
+    fields = [
+        f"balance={reader.read_int64()}i",
+        f"loan={reader.read_int64()}i",
+        f"income={reader.read_int64()}i",
+        f"cargo_this_quarter={reader.read_uint16()}i",
+    ]
+    for quarter in ("last", "prev"):
+        fields += [
+            f"value_{quarter}_quarter={reader.read_int64()}i",
+            f"performance_{quarter}_quarter={reader.read_uint16()}i",
+            f"cargo_{quarter}_quarter={reader.read_uint16()}i",
+        ]
+    tags = _company_tags(game_tag, company_id, names.get(company_id, f"company_{company_id}"))
+    return f"openttd_company_economy,{tags} {','.join(fields)} {ts}"
+
+
+def stats_to_line(reader: PacketReader, names: dict[int, str], game_tag: str, ts: int) -> str:
+    """Convert a SERVER_COMPANY_STATS packet to a line."""
+    company_id = reader.read_uint8()
+    vehicles = [reader.read_uint16() for _ in VEHICLE_FIELDS]
+    stations = [reader.read_uint16() for _ in STATION_FIELDS]
+    fields = [f"{name}={value}i" for name, value in zip(VEHICLE_FIELDS, vehicles)]
+    fields.append(f"total_vehicles={sum(vehicles)}i")
+    fields += [f"{name}={value}i" for name, value in zip(STATION_FIELDS, stations)]
+    fields.append(f"total_stations={sum(stations)}i")
+    tags = _company_tags(game_tag, company_id, names.get(company_id, f"company_{company_id}"))
+    return f"openttd_company_fleet,{tags} {','.join(fields)} {ts}"
+
+
+def date_to_line(days: int, companies: int, game_tag: str, ts: int) -> str:
+    """Convert a SERVER_DATE packet to a line."""
+    year, month, day = game_date_to_ymd(days)
+    fields = (
+        f"game_date={days}i,game_year={year}i,game_month={month}i,"
+        f"game_day={day}i,companies={companies}i"
+    )
+    return f"openttd_game,game={_escape_tag(game_tag)} {fields} {ts}"
+
+
+def msg_to_lines(msg: dict, game_tag: str, ts: int) -> list[str]:
+    """Convert a GameScript JSON message to InfluxDB line protocol strings."""
+    if not isinstance(msg, dict):
+        return []
+    mtype = msg.get("type")
+    lines = []
+
+    def field(name: str, key: Optional[str] = None) -> str:
+        return f"{name}={_to_int(msg.get(key or name, 0))}i"
+
+    if mtype == "company":
+        company_id = _to_int(msg.get("id", 0))
+        tags = _company_tags(game_tag, company_id, str(msg.get("name", f"company_{company_id}")))
+        fields = ",".join([
+            field("balance"),
+            field("income"),
+            field("expenses"),
+            field("cargo_delivered"),
+            field("performance"),
+            field("company_value"),
+            field("trains"),
+            field("road_vehicles", "rvs"),
+            field("ships"),
+            field("aircraft"),
+            field("profit_last_year"),
+            field("game_year", "year"),
+            field("game_month", "month"),
+        ])
+        lines.append(f"openttd_company,{tags} {fields} {ts}")
+
+    elif mtype == "industry":
+        tags = (
+            f"game={_escape_tag(game_tag)},industry_id={_to_int(msg.get('id', 0))},"
+            f"cargo_id={_to_int(msg.get('cargo', 0))}"
+        )
+        fields = ",".join([
+            field("produced"),
+            field("transported"),
+            field("game_year", "year"),
+            field("game_month", "month"),
+        ])
+        lines.append(f"openttd_industry,{tags} {fields} {ts}")
+
+    else:
+        log.debug("Unknown message type: %s", mtype)
+
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# Admin port client
+# ---------------------------------------------------------------------------
+
+@dataclass
+class BridgeConfig:
+    host: str = "localhost"
+    port: int = 3977
+    password: str = ""
+    auth: str = "secure"
+    secret_key: Optional[bytes] = None
+    app_name: str = "Metrics Bridge"
+    game_tag: str = "default"
+    reconnect_delay: float = 10
+    metrics_interval: float = 15
+
+    @classmethod
+    def from_env(cls) -> "BridgeConfig":
+        auth = os.getenv("OTTD_AUTH", "secure").lower()
+        if auth not in ("secure", "insecure", "auto"):
+            raise SystemExit("OTTD_AUTH must be 'secure', 'insecure' or 'auto'")
+
+        secret_key = None
+        secret_hex = os.getenv("OTTD_SECRET_KEY", "").strip()
+        if secret_hex:
+            try:
+                secret_key = bytes.fromhex(secret_hex)
+            except ValueError:
+                secret_key = b""
+            if len(secret_key) != KEY_SIZE:
+                raise SystemExit("OTTD_SECRET_KEY must be 64 hexadecimal characters")
+
+        return cls(
+            host=os.getenv("OTTD_HOST", "localhost"),
+            port=int(os.getenv("OTTD_PORT", "3977")),
+            password=os.getenv("OTTD_PASSWORD", ""),
+            auth=auth,
+            secret_key=secret_key,
+            app_name=os.getenv("OTTD_APP_NAME", "Metrics Bridge"),
+            game_tag=os.getenv("GAME_TAG", "default"),
+            reconnect_delay=float(os.getenv("RECONNECT_DELAY", "10")),
+            metrics_interval=float(os.getenv("METRICS_INTERVAL", "15")),
+        )
+
+
+class AdminClient:
+    """OpenTTD admin port client that forwards company metrics and GameScript JSON to InfluxDB."""
+
+    _IO_TIMEOUT = 10          # seconds for connecting and for the handshake
+    _IDLE_TIMEOUT_MIN = 60    # seconds without any packet before we reconnect
+    _BATCH_WINDOW = 0.25      # seconds to wait for more packets before writing
+
+    def __init__(self, cfg: BridgeConfig, writer: InfluxWriter) -> None:
+        self._cfg = cfg
+        self._writer = writer
+        self._sock: Optional[socket.socket] = None
+        self._rbuf = bytearray()
+        self._send_stream: Optional[AeadStream] = None
+        self._recv_stream: Optional[AeadStream] = None
+        self._companies: dict[int, str] = {}
+        self._lines: list[str] = []
+
+    # ------------------------------------------------------------------ #
+    # Public
+    # ------------------------------------------------------------------ #
+
+    def run_forever(self) -> None:
+        while True:
+            try:
+                self._connect()
+                self._loop()
+            except (AdminError, OSError) as exc:
+                log.warning("Connection lost: %s", exc)
+            except Exception as exc:
+                log.error("Unexpected error: %s", exc, exc_info=True)
+            finally:
+                self.close()
+            log.info("Reconnecting in %g s …", self._cfg.reconnect_delay)
+            time.sleep(self._cfg.reconnect_delay)
+
+    def close(self) -> None:
+        if self._sock:
+            try:
+                self._send(PktType.ADMIN_QUIT)
+            except Exception:
+                pass
+            try:
+                self._sock.close()
+            except Exception:
+                pass
+        self._sock = None
+        self._rbuf.clear()
+        self._send_stream = None
+        self._recv_stream = None
+
+    # ------------------------------------------------------------------ #
+    # Connection lifecycle
+    # ------------------------------------------------------------------ #
+
+    def _connect(self) -> None:
+        modes = ["secure", "insecure"] if self._cfg.auth == "auto" else [self._cfg.auth]
+        for attempt, mode in enumerate(modes):
+            log.info("Connecting to %s:%s (%s login) …", self._cfg.host, self._cfg.port, mode)
+            self._sock = socket.create_connection(
+                (self._cfg.host, self._cfg.port), timeout=self._IO_TIMEOUT
+            )
+            self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            try:
+                if mode == "secure":
+                    self._join_secure()
+                else:
+                    self._join_insecure()
+                break
+            except AuthRejected:
+                raise
+            except (AdminError, OSError) as exc:
+                if attempt == len(modes) - 1:
+                    raise
+                log.warning("Secure login failed (%s); falling back to plain-text login", exc)
+                self.close()
+
+        self._subscribe(UpdateType.GAMESCRIPT, UpdateFrequency.AUTOMATIC)
+        log.info("Connected; collecting metrics every %g s", self._cfg.metrics_interval)
+
+    def _join_insecure(self) -> None:
+        self._send(
+            PktType.ADMIN_JOIN,
+            PacketBuilder()
+            .string(self._cfg.password)
+            .string(self._cfg.app_name)
+            .string(__version__)
+            .build(),
+        )
+        self._await_welcome(None)
+
+    def _join_secure(self) -> None:
+        _require_cryptography()
+        exchange = KeyExchange(self._cfg.secret_key)
+        methods = 0
+        if self._cfg.password:
+            methods |= 1 << AuthMethod.X25519_PAKE
+        if self._cfg.secret_key:
+            methods |= 1 << AuthMethod.X25519_AUTHORIZED_KEY
+            log.info("Authorized-key login available, public key: %s", exchange.public_key.hex().upper())
+        if not methods:
+            raise AuthRejected("Neither OTTD_PASSWORD nor OTTD_SECRET_KEY is set")
+
+        self._send(
+            PktType.ADMIN_JOIN_SECURE,
+            PacketBuilder()
+            .string(self._cfg.app_name)
+            .string(__version__)
+            .uint16(methods)
+            .build(),
+        )
+        self._await_welcome(exchange)
+
+    def _await_welcome(self, exchange: Optional[KeyExchange]) -> None:
+        """Run the handshake until the server welcomes us."""
+        deadline = time.monotonic() + self._IO_TIMEOUT
+        responded = exchange is None
+        while True:
+            try:
+                packet = self._recv(deadline - time.monotonic())
+            except (AdminError, OSError) as exc:
+                # The admin port drops the connection without sending its error packet,
+                # so a disconnect at this point is the only sign of a rejected login.
+                if exchange is None:
+                    raise AdminError(
+                        f"{exc}: the server rejected the plain-text login. The admin password "
+                        "is wrong, or allow_insecure_admin_login is false (use OTTD_AUTH=secure)"
+                    ) from exc
+                if responded:
+                    raise AuthRejected(
+                        f"{exc}: the server rejected our credentials. Check OTTD_PASSWORD against "
+                        "admin_password in secrets.cfg (not the server or rcon password)"
+                    ) from exc
+                raise AdminError(
+                    f"{exc}: the server did not accept the secure login. It needs OpenTTD 14 "
+                    "or newer with admin_password set (use OTTD_AUTH=insecure for older servers)"
+                ) from exc
+            if packet is None:
+                raise AdminError(
+                    "Timed out waiting for the server's welcome. Is this the admin port "
+                    "(server_admin_port, default 3977) and not the game port?"
+                )
+            ptype, reader = packet
+
+            if ptype == PktType.SERVER_ERROR:
+                code = reader.read_uint8()
+                message = f"Server refused the login: {ErrorCode.describe(code)}"
+                if code in (ErrorCode.WRONG_PASSWORD, ErrorCode.NO_AUTH_METHOD):
+                    raise AuthRejected(message)
+                if code == ErrorCode.NOT_AUTHORIZED and exchange is not None:
+                    raise AuthRejected(message)
+                raise AdminError(message)
+            if ptype == PktType.SERVER_FULL:
+                raise AdminError("Server admin port is full")
+            if ptype == PktType.SERVER_BANNED:
+                raise AdminError("Banned from admin port")
+
+            if ptype == PktType.SERVER_AUTH_REQUEST and exchange is not None:
+                method = reader.read_uint8()
+                server_public_key = reader.read_bytes(KEY_SIZE)
+                nonce = reader.read_bytes(NONCE_SIZE)
+                if method == AuthMethod.X25519_PAKE:
+                    payload = self._cfg.password.encode("utf-8")
+                elif method == AuthMethod.X25519_AUTHORIZED_KEY:
+                    payload = b""
+                else:
+                    raise AdminError(f"Server requested unsupported authentication method {method}")
+                log.debug("Authentication request, method %s", method)
+                self._send(
+                    PktType.ADMIN_AUTH_RESPONSE,
+                    exchange.respond(server_public_key, nonce, payload),
+                )
+                responded = True
+            elif ptype == PktType.SERVER_ENABLE_ENC and exchange is not None:
+                self._send_stream, self._recv_stream = exchange.streams(reader.read_bytes(NONCE_SIZE))
+                log.debug("Authenticated, connection is now encrypted")
+            elif ptype == PktType.SERVER_PROTOCOL:
+                log.debug("Admin protocol version: %s", reader.read_uint8())
+            elif ptype == PktType.SERVER_WELCOME:
+                self._handle_welcome(reader)
+                return
+            elif ptype < PktType.SERVER_FULL:
+                raise AdminError(
+                    f"Port {self._cfg.port} does not speak the admin protocol; it looks like the "
+                    "game port. Set OTTD_PORT to server_admin_port (default 3977)"
+                )
+            else:
+                raise AdminError(f"Unexpected packet type {ptype} during login")
+
+    def _subscribe(self, update_type: int, frequency: int) -> None:
+        self._send(
+            PktType.ADMIN_UPDATE_FREQUENCY,
+            PacketBuilder().uint16(update_type).uint16(frequency).build(),
+        )
+
+    def _poll(self, update_type: int, arg: int = 0) -> None:
+        self._send(PktType.ADMIN_POLL, PacketBuilder().uint8(update_type).uint32(arg).build())
+
+    # ------------------------------------------------------------------ #
+    # Main receive loop
+    # ------------------------------------------------------------------ #
+
+    def _loop(self) -> None:
+        interval = self._cfg.metrics_interval
+        idle_timeout = max(self._IDLE_TIMEOUT_MIN, 3 * interval)
+        next_poll = time.monotonic()
+        last_packet = time.monotonic()
+        ping_id = 0
+
+        while True:
+            now = time.monotonic()
+            if now >= next_poll:
+                if interval > 0:
+                    # Company names first, so the metrics that follow are tagged correctly.
+                    self._poll(UpdateType.COMPANY_INFO, POLL_ALL)
+                    self._poll(UpdateType.COMPANY_ECONOMY)
+                    self._poll(UpdateType.COMPANY_STATS)
+                    self._poll(UpdateType.DATE)
+                    next_poll = now + interval
+                else:
+                    # GameScript-only mode: ping so that a dead connection is noticed.
+                    ping_id = (ping_id + 1) & 0xFFFFFFFF
+                    self._send(PktType.ADMIN_PING, PacketBuilder().uint32(ping_id).build())
+                    next_poll = now + self._IDLE_TIMEOUT_MIN / 3
+
+            # While lines are pending only wait briefly for the rest of the burst,
+            # so one poll ends up as one InfluxDB write.
+            wait = max(0.0, next_poll - time.monotonic())
+            packet = self._recv(min(wait, self._BATCH_WINDOW) if self._lines else wait)
+            if packet is None:
+                self._flush()
+                if time.monotonic() - last_packet > idle_timeout:
+                    raise AdminError(f"No data from the server for {idle_timeout:g} s")
+                continue
+
+            last_packet = time.monotonic()
+            ptype, reader = packet
+            try:
+                self._handle(ptype, reader)
+            except ValueError as exc:
+                log.warning("Ignoring malformed packet type %s: %s", ptype, exc)
+
+    def _handle(self, ptype: int, reader: PacketReader) -> None:
+        if ptype == PktType.SERVER_COMPANY_ECONOMY:
+            self._lines.append(
+                economy_to_line(reader, self._companies, self._cfg.game_tag, self._writer.timestamp())
+            )
+        elif ptype == PktType.SERVER_COMPANY_STATS:
+            self._lines.append(
+                stats_to_line(reader, self._companies, self._cfg.game_tag, self._writer.timestamp())
+            )
+        elif ptype in (PktType.SERVER_COMPANY_INFO, PktType.SERVER_COMPANY_UPDATE):
+            company_id = reader.read_uint8()
+            self._companies[company_id] = reader.read_string()
+        elif ptype == PktType.SERVER_COMPANY_REMOVE:
+            self._companies.pop(reader.read_uint8(), None)
+        elif ptype == PktType.SERVER_DATE:
+            self._lines.append(
+                date_to_line(
+                    reader.read_uint32(), len(self._companies),
+                    self._cfg.game_tag, self._writer.timestamp(),
+                )
+            )
+        elif ptype == PktType.SERVER_GAMESCRIPT:
+            self._handle_gamescript(reader)
+        elif ptype == PktType.SERVER_WELCOME:
+            self._handle_welcome(reader)
+        elif ptype == PktType.SERVER_NEW_GAME:
+            log.info("Server started a new game")
+            self._companies.clear()
+        elif ptype == PktType.SERVER_SHUTDOWN:
+            raise AdminError("Server is shutting down")
+        elif ptype == PktType.SERVER_ERROR:
+            raise AdminError(f"Server error: {ErrorCode.describe(reader.read_uint8())}")
+        elif ptype == PktType.SERVER_PONG:
+            pass
+        else:
+            log.debug("Ignoring packet type %s", ptype)
+
+    def _handle_welcome(self, reader: PacketReader) -> None:
+        server_name = reader.read_string()
+        version = reader.read_string()
+        log.info("Welcome from '%s' (OpenTTD %s)", server_name, version)
+
+    def _handle_gamescript(self, reader: PacketReader) -> None:
+        raw = reader.read_string()
+        log.debug("GameScript JSON: %s", raw)
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            log.warning("Invalid JSON from GameScript: %s — %s", exc, raw)
+            return
+        self._lines += msg_to_lines(msg, self._cfg.game_tag, self._writer.timestamp())
+
+    def _flush(self) -> None:
+        """Write the collected lines; called whenever the socket runs dry."""
+        if not self._lines:
+            return
+        lines, self._lines = self._lines, []
+        for line in lines:
+            log.debug("Line: %s", line)
+        if self._writer.write(lines):
+            log.debug("Wrote %d line(s) to InfluxDB", len(lines))
+
+    # ------------------------------------------------------------------ #
+    # Low-level socket helpers
+    # ------------------------------------------------------------------ #
+
+    def _send(self, ptype: int, payload: bytes = b"") -> None:
+        """Frame and send a packet: [size:2][mac:16 if encrypted][type:1][payload]."""
+        assert self._sock is not None
+        body = bytes([ptype]) + payload
+        if self._send_stream is not None:
+            mac, ciphertext = self._send_stream.encrypt(body)
+            body = mac + ciphertext
+        self._sock.settimeout(self._IO_TIMEOUT)
+        self._sock.sendall(struct.pack("<H", len(body) + 2) + body)
+
+    def _recv(self, timeout: float) -> Optional[tuple[int, PacketReader]]:
+        """Read one complete packet; returns None if none arrived within the timeout."""
+        assert self._sock is not None
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            packet = self._parse_packet()
+            if packet is not None:
+                return packet
+            remaining = deadline - time.monotonic()
+            readable, _, _ = select.select([self._sock], [], [], max(0.0, remaining))
+            if not readable:
+                return None
+            chunk = self._sock.recv(65536)
+            if not chunk:
+                raise AdminError("connection closed by server")
+            self._rbuf += chunk
+
+    def _parse_packet(self) -> Optional[tuple[int, PacketReader]]:
+        if len(self._rbuf) < 2:
+            return None
+        size = struct.unpack_from("<H", self._rbuf)[0]
+        min_size = 3 + (MAC_SIZE if self._recv_stream is not None else 0)
+        if size < min_size:
+            raise AdminError(f"Received malformed packet: size={size}")
+        if len(self._rbuf) < size:
+            return None
+        body = bytes(self._rbuf[2:size])
+        del self._rbuf[:size]
+        if self._recv_stream is not None:
+            body = self._recv_stream.decrypt(body[:MAC_SIZE], body[MAC_SIZE:])
+        return body[0], PacketReader(body[1:])
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+def _handle_signal(signum, _frame) -> None:
+    raise SystemExit(0)
+
+
+def main() -> None:
+    bridge_cfg = BridgeConfig.from_env()
+    influx_cfg = InfluxConfig.from_env()
+
+    if not bridge_cfg.password and not bridge_cfg.secret_key:
+        log.warning("OTTD_PASSWORD is not set; the admin port needs admin_password to be configured.")
+
+    log.info(
+        "OpenTTD Metrics Bridge %s — InfluxDB %s → %s (bucket/db: %s)",
+        __version__,
+        influx_cfg.version,
+        influx_cfg.url,
+        influx_cfg.bucket,
+    )
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    client = AdminClient(bridge_cfg, InfluxWriter(influx_cfg))
+    try:
+        client.run_forever()
+    finally:
+        client.close()
+        log.info("Stopped")
+
+
+if __name__ == "__main__":
+    main()

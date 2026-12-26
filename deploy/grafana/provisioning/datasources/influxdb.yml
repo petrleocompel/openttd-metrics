@@ -1,0 +1,14 @@
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB (openttd)
+    type: influxdb
+    access: proxy
+    url: http://influxdb:8086
+    isDefault: true
+    jsonData:
+      version: Flux
+      organization: openttd
+      defaultBucket: openttd
+    secureJsonData:
+      token: $INFLUX_TOKEN
