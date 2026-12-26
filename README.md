@@ -37,7 +37,12 @@ cp .env.example .env    # fill in the values
 docker compose up -d
 ```
 
-Grafana is then available on port 3000 with the **OpenTTD Metrics** dashboard.
+Grafana is then available on port 3000 with two provisioned dashboards:
+
+- **OpenTTD Overview**: everything on one 1920×1080 screen. Server status, money,
+  cargo, ratings, fleet composition and a table of current company standings.
+- **OpenTTD Metrics**: a longer, scrolling dashboard that also has the industry panel
+  for the optional GameScript.
 
 ## Preparing the OpenTTD server
 
