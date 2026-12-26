@@ -7,3 +7,5 @@ providers:
     updateIntervalSeconds: 30
     options:
       path: /etc/grafana/dashboards
+      # grafana-dashboards/single-company/ becomes the folder "single-company"
+      foldersFromFilesStructure: true

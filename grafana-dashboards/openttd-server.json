@@ -140,7 +140,7 @@
       "id": 2,
       "type": "stat",
       "title": "Game speed",
-      "description": "In-game days per real minute over the last two polls. Normal speed is about 27; a dedicated server pauses while nobody is connected.",
+      "description": "In-game days per real minute over the last two polls. Normal speed is about 27; 0 means the game is paused (a dedicated server pauses while nobody is connected).",
       "gridPos": {
         "x": 3,
         "y": 0,
@@ -158,7 +158,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> derivative(unit: 1m, nonNegative: true)\n  |> tail(n: 2)\n  |> mean()\n  |> keep(columns: [\"_value\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and r._field == \"game_date\")\n  |> derivative(unit: 1m, nonNegative: true)\n  |> tail(n: 2)\n  |> mean()\n  |> keep(columns: [\"_value\"])\n"
         }
       ],
       "timeFrom": "3m",
@@ -483,7 +483,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
         }
       ],
       "fieldConfig": {
@@ -626,7 +626,7 @@
             "lineWidth": 1,
             "fillOpacity": 60,
             "lineInterpolation": "stepAfter",
-            "showPoints": "auto",
+            "showPoints": "never",
             "pointSize": 5,
             "spanNulls": true,
             "stacking": {
@@ -762,7 +762,7 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true,
+          "showLegend": false,
           "calcs": []
         }
       }
@@ -841,7 +841,7 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true,
+          "showLegend": false,
           "calcs": []
         }
       }
@@ -879,7 +879,7 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
-            "showPoints": "auto",
+            "showPoints": "never",
             "pointSize": 5,
             "spanNulls": true,
             "stacking": {
@@ -1093,7 +1093,7 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true,
+          "showLegend": false,
           "calcs": []
         }
       }
@@ -1172,7 +1172,7 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true,
+          "showLegend": false,
           "calcs": []
         }
       }

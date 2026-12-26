@@ -67,6 +67,11 @@ Grafana is then available on port 3000 with the dashboards from
 All of them except Overview, Company, Server and Metrics are built on the
 [savegame metrics](#savegame-metrics).
 
+Each dashboard comes in a second variant for a game with a single company, in
+[`grafana-dashboards/single-company/`](grafana-dashboards/single-company/): the same
+panels with every company selector, column and legend removed. In Grafana they are in
+the folder `single-company`.
+
 ## Preparing the OpenTTD server
 
 The bridge talks to the admin port, which is separate from the game port players use.

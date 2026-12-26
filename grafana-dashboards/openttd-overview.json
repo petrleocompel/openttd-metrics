@@ -20,7 +20,8 @@
       "15s",
       "30s",
       "1m",
-      "5m"
+      "5m",
+      "15m"
     ]
   },
   "annotations": {
@@ -93,11 +94,11 @@
         },
         "hide": 0,
         "includeAll": true,
-        "allValue": ".*",
         "multi": true,
         "options": [],
         "refresh": 2,
-        "sort": 1
+        "sort": 1,
+        "allValue": ".*"
       }
     ]
   },
@@ -124,9 +125,11 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "months = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_game\") and r.game == \"${game}\" and (r._field == \"game_year\" or r._field == \"game_month\" or r._field == \"game_day\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, date: string(v: r.game_day) + \" \" + months[r.game_month - 1] + \" \" + string(v: r.game_year)}))\n"
+          "query": "months = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_year\" or r._field == \"game_month\" or r._field == \"game_day\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, date: string(v: r.game_day) + \" \" + months[r.game_month - 1] + \" \" + string(v: r.game_year)}))\n"
         }
       ],
+      "timeFrom": "3m",
+      "hideTimeOverride": true,
       "fieldConfig": {
         "defaults": {
           "unit": "none",
@@ -160,9 +163,7 @@
         "justifyMode": "center",
         "textMode": "value",
         "orientation": "auto"
-      },
-      "timeFrom": "3m",
-      "hideTimeOverride": true
+      }
     },
     {
       "id": 2,
@@ -186,9 +187,11 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_game\") and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> derivative(unit: 1m, nonNegative: true)\n  |> tail(n: 2)\n  |> mean()\n  |> keep(columns: [\"_value\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and r._field == \"game_date\")\n  |> derivative(unit: 1m, nonNegative: true)\n  |> tail(n: 2)\n  |> mean()\n  |> keep(columns: [\"_value\"])\n"
         }
       ],
+      "timeFrom": "3m",
+      "hideTimeOverride": true,
       "fieldConfig": {
         "defaults": {
           "unit": "suffix: d/min",
@@ -233,9 +236,7 @@
         "justifyMode": "center",
         "textMode": "value",
         "orientation": "auto"
-      },
-      "timeFrom": "3m",
-      "hideTimeOverride": true
+      }
     },
     {
       "id": 3,
@@ -259,7 +260,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_game\") and r.game == \"${game}\" and (r._field == \"clients\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"clients\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n"
         }
       ],
       "fieldConfig": {
@@ -319,7 +320,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_game\") and r.game == \"${game}\" and (r._field == \"companies\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"companies\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n"
         }
       ],
       "fieldConfig": {
@@ -379,7 +380,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_fleet\") and r.game == \"${game}\" and (r._field == \"total_vehicles\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"total_vehicles\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -439,7 +440,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_fleet\") and r.game == \"${game}\" and (r._field == \"total_stations\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"total_stations\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -481,7 +482,7 @@
       "id": 7,
       "type": "stat",
       "title": "Cargo last quarter",
-      "description": "Cargo units delivered in the last finished quarter, summed over the selected companies. The admin port caps each company at 65,535.",
+      "description": "Cargo units delivered in the last finished quarter, summed over the selected companies. The admin port caps a company at 65,535.",
       "gridPos": {
         "x": 18,
         "y": 0,
@@ -499,7 +500,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\") and r.game == \"${game}\" and (r._field == \"cargo_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"cargo_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -559,30 +560,32 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_game\") and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
         }
       ],
+      "timeFrom": "6h",
+      "hideTimeOverride": true,
       "fieldConfig": {
         "defaults": {
           "unit": "s",
           "mappings": [],
           "color": {
             "mode": "thresholds",
-            "fixedColor": "#338ced"
+            "fixedColor": "text"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#30a46c",
                 "value": null
               },
               {
-                "color": "orange",
+                "color": "#f5a524",
                 "value": 60
               },
               {
-                "color": "red",
+                "color": "#e5484d",
                 "value": 180
               }
             ]
@@ -605,9 +608,7 @@
         "justifyMode": "center",
         "textMode": "value",
         "orientation": "auto"
-      },
-      "timeFrom": "6h",
-      "hideTimeOverride": true
+      }
     },
     {
       "id": 9,
@@ -631,7 +632,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\") and r.game == \"${game}\" and (r._field == \"balance\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"balance\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -643,6 +644,7 @@
             "fillOpacity": 0,
             "lineInterpolation": "linear",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "none",
@@ -653,8 +655,7 @@
           },
           "color": {
             "mode": "palette-classic-by-name"
-          },
-          "displayName": "${__field.labels.company_name}"
+          }
         },
         "overrides": []
       },
@@ -693,7 +694,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\") and r.game == \"${game}\" and (r._field == \"value_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -705,6 +706,7 @@
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "none",
@@ -715,8 +717,7 @@
           },
           "color": {
             "mode": "palette-classic-by-name"
-          },
-          "displayName": "${__field.labels.company_name}"
+          }
         },
         "overrides": []
       },
@@ -755,7 +756,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\") and r.game == \"${game}\" and (r._field == \"income\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"income\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -767,6 +768,7 @@
             "fillOpacity": 0,
             "lineInterpolation": "linear",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "none",
@@ -777,8 +779,7 @@
           },
           "color": {
             "mode": "palette-classic-by-name"
-          },
-          "displayName": "${__field.labels.company_name}"
+          }
         },
         "overrides": []
       },
@@ -817,7 +818,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\") and r.game == \"${game}\" and (r._field == \"loan\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"loan\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -829,6 +830,7 @@
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "none",
@@ -840,7 +842,6 @@
           "color": {
             "mode": "palette-classic-by-name"
           },
-          "displayName": "${__field.labels.company_name}",
           "min": 0
         },
         "overrides": []
@@ -880,7 +881,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\") and r.game == \"${game}\" and (r._field == \"cargo_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"cargo_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -892,6 +893,7 @@
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "none",
@@ -903,7 +905,6 @@
           "color": {
             "mode": "palette-classic-by-name"
           },
-          "displayName": "${__field.labels.company_name}",
           "min": 0
         },
         "overrides": []
@@ -943,7 +944,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\") and r.game == \"${game}\" and (r._field == \"performance_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"performance_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -955,6 +956,7 @@
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "none",
@@ -966,7 +968,6 @@
           "color": {
             "mode": "palette-classic-by-name"
           },
-          "displayName": "${__field.labels.company_name}",
           "min": 0,
           "max": 1000
         },
@@ -1007,7 +1008,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_fleet\") and r.game == \"${game}\" and (r._field == \"total_vehicles\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"total_vehicles\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1019,6 +1020,7 @@
             "fillOpacity": 0,
             "lineInterpolation": "linear",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "none",
@@ -1030,7 +1032,6 @@
           "color": {
             "mode": "palette-classic-by-name"
           },
-          "displayName": "${__field.labels.company_name}",
           "min": 0
         },
         "overrides": []
@@ -1082,7 +1083,7 @@
             "cellOptions": {
               "type": "auto"
             },
-            "filterable": false
+            "filterable": true
           }
         },
         "overrides": [
@@ -1161,8 +1162,31 @@
                 "value": "none"
               },
               {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1000
+              },
+              {
                 "id": "custom.width",
-                "value": 76
+                "value": 130
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
               }
             ]
           },
@@ -1209,41 +1233,6 @@
                 "value": 76
               }
             ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Rating"
-            },
-            "properties": [
-              {
-                "id": "min",
-                "value": 0
-              },
-              {
-                "id": "max",
-                "value": 1000
-              },
-              {
-                "id": "custom.width",
-                "value": 130
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#338ced"
-                }
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "gauge",
-                  "mode": "basic",
-                  "valueDisplayMode": "text"
-                }
-              }
-            ]
           }
         ]
       },
@@ -1259,6 +1248,18 @@
           "id": "organize",
           "options": {
             "excludeByName": {},
+            "includeByName": {
+              "company_name": true,
+              "players_online": true,
+              "balance": true,
+              "loan": true,
+              "income": true,
+              "value_last_quarter": true,
+              "performance_last_quarter": true,
+              "cargo_last_quarter": true,
+              "total_vehicles": true,
+              "total_stations": true
+            },
             "indexByName": {
               "company_name": 0,
               "players_online": 1,
@@ -1309,7 +1310,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_fleet\") and r.game == \"${game}\" and (r._field == \"trains\" or r._field == \"lorries\" or r._field == \"buses\" or r._field == \"planes\" or r._field == \"ships\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\nnames = [\"trains\": \"Trains\", \"lorries\": \"Lorries\", \"buses\": \"Buses\", \"planes\": \"Aircraft\", \"ships\": \"Ships\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"trains\" or r._field == \"lorries\" or r._field == \"buses\" or r._field == \"planes\" or r._field == \"ships\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1321,6 +1322,7 @@
             "fillOpacity": 60,
             "lineInterpolation": "linear",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "normal",
@@ -1330,7 +1332,7 @@
             "axisPlacement": "auto"
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "palette-classic-by-name"
           },
           "min": 0
         },
@@ -1338,13 +1340,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "trains"
+              "options": "Trains"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Trains"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1357,13 +1355,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "lorries"
+              "options": "Lorries"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Lorries"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1376,13 +1370,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "buses"
+              "options": "Buses"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Buses"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1395,13 +1385,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "planes"
+              "options": "Aircraft"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Aircraft"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1414,13 +1400,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "ships"
+              "options": "Ships"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Ships"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1467,7 +1449,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_fleet\") and r.game == \"${game}\" and (r._field == \"train_stations\" or r._field == \"lorry_stations\" or r._field == \"bus_stops\" or r._field == \"airports\" or r._field == \"harbours\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\nnames = [\"train_stations\": \"Train stations\", \"lorry_stations\": \"Lorry stations\", \"bus_stops\": \"Bus stops\", \"airports\": \"Airports\", \"harbours\": \"Harbours\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"train_stations\" or r._field == \"lorry_stations\" or r._field == \"bus_stops\" or r._field == \"airports\" or r._field == \"harbours\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1479,6 +1461,7 @@
             "fillOpacity": 60,
             "lineInterpolation": "linear",
             "showPoints": "never",
+            "pointSize": 5,
             "spanNulls": true,
             "stacking": {
               "mode": "normal",
@@ -1488,7 +1471,7 @@
             "axisPlacement": "auto"
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "palette-classic-by-name"
           },
           "min": 0
         },
@@ -1496,13 +1479,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "train_stations"
+              "options": "Train stations"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Train stations"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1515,13 +1494,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "lorry_stations"
+              "options": "Lorry stations"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Lorry stations"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1534,13 +1509,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "bus_stops"
+              "options": "Bus stops"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Bus stops"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1553,13 +1524,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "airports"
+              "options": "Airports"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Airports"
-              },
               {
                 "id": "color",
                 "value": {
@@ -1572,13 +1539,9 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "harbours"
+              "options": "Harbours"
             },
             "properties": [
-              {
-                "id": "displayName",
-                "value": "Harbours"
-              },
               {
                 "id": "color",
                 "value": {

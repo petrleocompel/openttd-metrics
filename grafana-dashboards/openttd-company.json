@@ -4,7 +4,7 @@
   "tags": [
     "openttd"
   ],
-  "description": "How a company develops from quarter to quarter: value, rating, cargo, cash and yearly result. Made for a single company; with several selected, money and cargo are summed and each chart shows one line per company.",
+  "description": "How the company develops from quarter to quarter: value, rating, cargo, cash and yearly result. With several companies selected, money and cargo are summed and each chart shows one line per company.",
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
@@ -94,11 +94,11 @@
         },
         "hide": 0,
         "includeAll": true,
-        "allValue": ".*",
         "multi": true,
         "options": [],
         "refresh": 2,
-        "sort": 1
+        "sort": 1,
+        "allValue": ".*"
       }
     ]
   },
@@ -648,7 +648,7 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
-            "showPoints": "auto",
+            "showPoints": "never",
             "pointSize": 5,
             "spanNulls": true,
             "stacking": {
@@ -772,7 +772,7 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
-            "showPoints": "auto",
+            "showPoints": "never",
             "pointSize": 5,
             "spanNulls": true,
             "stacking": {
@@ -898,7 +898,7 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "lineInterpolation": "stepAfter",
-            "showPoints": "auto",
+            "showPoints": "never",
             "pointSize": 5,
             "spanNulls": true,
             "stacking": {
