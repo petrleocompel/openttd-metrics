@@ -70,6 +70,35 @@ Change the script rather than the JSON, otherwise the two sets drift apart and t
 run overwrites the edit. A dashboard that was changed in the Grafana UI can still be
 exported and committed, as long as the same change is made in the script.
 
+## Currency
+
+OpenTTD keeps all money in pounds and multiplies it by a fixed rate when it shows
+another currency; the bridge stores the pounds. The dashboards do what the game does:
+their queries multiply by the game's rate and their panels use the currency's symbol, so
+the numbers match what you see in the game. The committed dashboards show **Czech koruna**
+(`Kč`, 41 to the pound). To get another currency, generate them again:
+
+```sh
+python grafana-dashboards/generate.py --currency EUR
+```
+
+`--currency` takes any currency of the game that is still in use: BRL, CHF, CNY, CZK,
+DKK, EUR, GBP, GEL, HKD, HUF, IDR, INR, IRR, ISK, JPY, KRW, MXN, MYR, NOK, NTD, PLN, RON,
+RUB, SEK, TRY, UAH, USD, VND, ZAR. For the game's *custom* currency, or any other, give
+the rate and the [Grafana unit](https://grafana.com/docs/grafana/latest/panels-visualizations/configure-standard-options/#unit)
+yourself:
+
+```sh
+python grafana-dashboards/generate.py --currency XYZ --rate 25 --unit "count:XYZ"
+```
+
+`--unit` alone changes only how amounts are written. Amounts are abbreviated by default
+(`1.2M Kč`); `--unit "currency:financial:Kč:suffix"` writes them out in full.
+
+The currency is fixed when the dashboards are generated: Grafana cannot take a panel's
+unit from a dashboard variable. *OpenTTD Metrics* is hand-made, and the script only
+rewrites its money units and one marked line in its queries.
+
 The dashboards expect an InfluxDB data source that uses the **Flux** query language and
 a bucket named `openttd`. The data source is picked with the *Data source* variable, so
 its name does not matter.

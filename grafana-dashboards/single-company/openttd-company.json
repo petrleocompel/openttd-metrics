@@ -98,12 +98,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\"))\n  |> last()\n  |> group()\n  |> sum()\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> last()\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "mappings": [],
           "color": {
             "mode": "fixed",
@@ -158,7 +158,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\"))\n  |> last()\n  |> group(columns: [\"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({r with k: \"all\"}))\n  |> pivot(rowKey: [\"k\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_value: if r.value_prev_quarter != 0 then float(v: r.value_last_quarter - r.value_prev_quarter) / float(v: r.value_prev_quarter) else 0.0}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> last()\n  |> group(columns: [\"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({r with k: \"all\"}))\n  |> pivot(rowKey: [\"k\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_value: if r.value_prev_quarter != 0 then float(v: r.value_last_quarter - r.value_prev_quarter) / float(v: r.value_prev_quarter) else 0.0}))\n"
         }
       ],
       "fieldConfig": {
@@ -482,12 +482,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"balance\" or r._field == \"loan\"))\n  |> last()\n  |> group(columns: [\"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({r with k: \"all\"}))\n  |> pivot(rowKey: [\"k\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_value: r.balance - r.loan}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"balance\" or r._field == \"loan\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> last()\n  |> group(columns: [\"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({r with k: \"all\"}))\n  |> pivot(rowKey: [\"k\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_value: r.balance - r.loan}))\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "mappings": [],
           "color": {
             "mode": "thresholds",
@@ -546,12 +546,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"income\"))\n  |> last()\n  |> group()\n  |> sum()\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"income\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> last()\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "mappings": [],
           "color": {
             "mode": "thresholds",
@@ -610,12 +610,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, \"Company value\": r._value}))\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, \"Company value\": r._value}))\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -688,12 +688,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"balance\" or r._field == \"loan\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"company_name\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, company_name: r.company_name, _value: r.balance - r.loan}))\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, \"Net cash\": r._value}))\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"balance\" or r._field == \"loan\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"company_name\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, company_name: r.company_name, _value: r.balance - r.loan}))\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, \"Net cash\": r._value}))\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -846,12 +846,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"company_name\"])\n  |> sum()\n  |> map(fn: (r) => ({_time: r._time, company_name: r.company_name, _value: -r._value}))\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, \"Net result\": r._value}))\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"company_name\"])\n  |> sum()\n  |> map(fn: (r) => ({_time: r._time, company_name: r.company_name, _value: -r._value}))\n  |> group(columns: [\"_time\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, \"Net result\": r._value}))\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,

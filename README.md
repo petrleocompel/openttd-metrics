@@ -74,6 +74,9 @@ Each dashboard comes in a second variant for a game with a single company, in
 panels with every company selector, column and legend removed. In Grafana they are in
 the folder `single-company`.
 
+Money is shown in Czech koruna, converted at the game's own rate. Another currency is one
+command away: see [Currency](grafana-dashboards/README.md#currency).
+
 ## Preparing the OpenTTD server
 
 The bridge talks to the admin port, which is separate from the game port players use.
@@ -211,7 +214,8 @@ savegames report zero.
 
 Every point carries the tag `game` (from `GAME_TAG`). Company measurements also carry
 `company_id` and `company_name`. All fields are integers, and money is in the game's
-base currency (pounds).
+base currency (pounds). The dashboards convert it to the currency they were generated
+for, see [Currency](grafana-dashboards/README.md#currency).
 
 ### `openttd_company_economy`
 

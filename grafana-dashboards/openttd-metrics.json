@@ -84,7 +84,7 @@
       "datasource": { "type": "influxdb", "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": { "lineWidth": 2, "fillOpacity": 10 }
         },
         "overrides": []
@@ -96,7 +96,7 @@
       "targets": [
         {
           "datasource": { "type": "influxdb", "uid": "${datasource}" },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"balance\" and r.game == \"${game}\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"balance\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\" then r._value * 41 else r._value}))  // money in the dashboard's currency\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
           "refId": "A"
         }
       ]
@@ -111,7 +111,7 @@
       "datasource": { "type": "influxdb", "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": { "lineWidth": 2, "fillOpacity": 10 }
         },
         "overrides": []
@@ -123,7 +123,7 @@
       "targets": [
         {
           "datasource": { "type": "influxdb", "uid": "${datasource}" },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"loan\" and r.game == \"${game}\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"loan\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\" then r._value * 41 else r._value}))  // money in the dashboard's currency\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
           "refId": "A"
         }
       ]
@@ -138,7 +138,7 @@
       "datasource": { "type": "influxdb", "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": { "lineWidth": 2, "fillOpacity": 10 }
         },
         "overrides": []
@@ -150,7 +150,7 @@
       "targets": [
         {
           "datasource": { "type": "influxdb", "uid": "${datasource}" },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"income\" and r.game == \"${game}\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"income\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\" then r._value * 41 else r._value}))  // money in the dashboard's currency\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
           "refId": "A"
         }
       ]
@@ -165,7 +165,7 @@
       "datasource": { "type": "influxdb", "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": { "lineWidth": 2, "fillOpacity": 10 }
         },
         "overrides": []
@@ -177,7 +177,7 @@
       "targets": [
         {
           "datasource": { "type": "influxdb", "uid": "${datasource}" },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"value_last_quarter\" and r.game == \"${game}\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"value_last_quarter\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\" then r._value * 41 else r._value}))  // money in the dashboard's currency\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
           "refId": "A"
         }
       ]
@@ -206,7 +206,7 @@
       "targets": [
         {
           "datasource": { "type": "influxdb", "uid": "${datasource}" },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"performance_last_quarter\" and r.game == \"${game}\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"performance_last_quarter\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\" then r._value * 41 else r._value}))  // money in the dashboard's currency\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
           "refId": "A"
         }
       ]
@@ -233,7 +233,7 @@
       "targets": [
         {
           "datasource": { "type": "influxdb", "uid": "${datasource}" },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"cargo_last_quarter\" and r.game == \"${game}\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r._field == \"cargo_last_quarter\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\" then r._value * 41 else r._value}))  // money in the dashboard's currency\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value)}))\n  |> keep(columns: [\"_time\", \"_value\", \"company_name\"])\n  |> rename(columns: {company_name: \"company\"})",
           "refId": "A"
         }
       ]
@@ -408,10 +408,10 @@
       "fieldConfig": {
         "defaults": { "unit": "short" },
         "overrides": [
-          { "matcher": { "id": "byName", "options": "balance"             }, "properties": [{ "id": "unit", "value": "currencyGBP" }, { "id": "displayName", "value": "Balance"              }] },
-          { "matcher": { "id": "byName", "options": "loan"                }, "properties": [{ "id": "unit", "value": "currencyGBP" }, { "id": "displayName", "value": "Loan"                 }] },
-          { "matcher": { "id": "byName", "options": "income"              }, "properties": [{ "id": "unit", "value": "currencyGBP" }, { "id": "displayName", "value": "Income (this qtr)"    }] },
-          { "matcher": { "id": "byName", "options": "value_last_quarter"  }, "properties": [{ "id": "unit", "value": "currencyGBP" }, { "id": "displayName", "value": "Value (last qtr)"     }] },
+          { "matcher": { "id": "byName", "options": "balance"             }, "properties": [{ "id": "unit", "value": "count:Kč" }, { "id": "displayName", "value": "Balance"              }] },
+          { "matcher": { "id": "byName", "options": "loan"                }, "properties": [{ "id": "unit", "value": "count:Kč" }, { "id": "displayName", "value": "Loan"                 }] },
+          { "matcher": { "id": "byName", "options": "income"              }, "properties": [{ "id": "unit", "value": "count:Kč" }, { "id": "displayName", "value": "Income (this qtr)"    }] },
+          { "matcher": { "id": "byName", "options": "value_last_quarter"  }, "properties": [{ "id": "unit", "value": "count:Kč" }, { "id": "displayName", "value": "Value (last qtr)"     }] },
           { "matcher": { "id": "byName", "options": "performance_last_quarter" }, "properties": [{ "id": "displayName", "value": "Performance"  }] },
           { "matcher": { "id": "byName", "options": "cargo_last_quarter"  }, "properties": [{ "id": "displayName", "value": "Cargo (last qtr)"    }] },
           { "matcher": { "id": "byName", "options": "cargo_this_quarter"  }, "properties": [{ "id": "displayName", "value": "Cargo (this qtr)"    }] }
@@ -428,7 +428,7 @@
       "targets": [
         {
           "datasource": { "type": "influxdb", "uid": "${datasource}" },
-          "query": "import \"date\"\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"performance_last_quarter\" or r._field == \"cargo_last_quarter\" or r._field == \"cargo_this_quarter\")\n  |> last()\n  |> pivot(rowKey: [\"company_name\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> keep(columns: [\"company_name\", \"balance\", \"loan\", \"income\", \"value_last_quarter\", \"performance_last_quarter\", \"cargo_last_quarter\", \"cargo_this_quarter\"])",
+          "query": "import \"date\"\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"performance_last_quarter\" or r._field == \"cargo_last_quarter\" or r._field == \"cargo_this_quarter\")\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"value_prev_quarter\" then r._value * 41 else r._value}))  // money in the dashboard's currency\n  |> last()\n  |> pivot(rowKey: [\"company_name\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> keep(columns: [\"company_name\", \"balance\", \"loan\", \"income\", \"value_last_quarter\", \"performance_last_quarter\", \"cargo_last_quarter\", \"cargo_this_quarter\"])",
           "refId": "A"
         }
       ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the Grafana dashboards in this directory.
 
-    python grafana-dashboards/generate.py
+    python grafana-dashboards/generate.py [--currency CZK]
 
 Every dashboard is written twice from the same definition:
 
@@ -13,9 +13,16 @@ Every dashboard is written twice from the same definition:
 
 Each dashboard is 24 x 22 grid units, which is one 1920x1080 screen.
 Edit this file rather than the JSON, or the two sets drift apart.
+
+Money is stored in pounds, the way OpenTTD keeps it, and converted in the
+queries: ``--currency`` picks one of the game's currencies, ``--rate`` and
+``--unit`` describe any other. The choice is written into every dashboard,
+including the hand-made ``openttd-metrics.json``.
 """
 
+import argparse
 import json
+import re
 from pathlib import Path
 
 DS = {"type": "influxdb", "uid": "${datasource}"}
@@ -26,7 +33,42 @@ BLUE, ORANGE, GREEN, YELLOW, PINK = "#338ced", "#e76624", "#00a888", "#d28e05", 
 RED, AMBER, OK = "#e5484d", "#f5a524", "#30a46c"
 TYPE_LABELS = {"train": "Trains", "road": "Road vehicles", "aircraft": "Aircraft", "ship": "Ships"}
 TYPE_COLORS = {"Trains": BLUE, "Road vehicles": ORANGE, "Aircraft": YELLOW, "Ships": PINK}
-MONEY = "currencyGBP"
+
+# OpenTTD's currencies (currency.cpp): pounds are multiplied by a fixed rate for
+# display. code: (rate, symbol, whether the symbol follows the number).
+CURRENCIES = {
+    "GBP": (1, "£", False), "USD": (2, "$", False), "EUR": (2, "€", False), "JPY": (220, "¥", False),
+    "CHF": (2, "CHF", False), "CZK": (41, "Kč", True), "DKK": (11, "kr", True), "HUF": (378, "Ft", True),
+    "ISK": (130, "Kr", True), "NOK": (12, "Kr", True), "PLN": (6, "zł", True), "RON": (5, "Lei", True),
+    "SEK": (13, "Kr", True), "TRY": (3, "TL", True), "BRL": (4, "R$", False), "KRW": (1850, "₩", False),
+    "ZAR": (13, "R", False), "GEL": (3, "GEL", True), "IRR": (4901, "Rls", True), "RUB": (80, "rub", True),
+    "MXN": (24, "$", False), "NTD": (40, "NTD", False), "CNY": (8, "¥", False), "HKD": (10, "HKD", False),
+    "INR": (90, "₹", False), "IDR": (19, "Rp", False), "MYR": (5, "RM", False), "UAH": (50, "₴", True),
+    "VND": (35000, "₫", True),
+}
+DEFAULT_CURRENCY = "CZK"
+
+#: Set by :func:`set_currency`: the Grafana unit of money, what one pound is
+#: multiplied by, and how a zero amount is written.
+MONEY, RATE, NO_MONEY = "currencyGBP", 1, "£0"
+
+
+def set_currency(code=DEFAULT_CURRENCY, rate=None, unit=None):
+    """Choose the currency every dashboard shows money in."""
+    global MONEY, RATE, NO_MONEY
+    code = code.upper()
+    if code in CURRENCIES:
+        known_rate, symbol, after = CURRENCIES[code]
+    elif rate is None or unit is None:
+        raise SystemExit(f"Unknown currency {code}: use one of {', '.join(sorted(CURRENCIES))}, "
+                         "or give both --rate and --unit.")
+    else:
+        known_rate, symbol, after = rate, code, True
+    RATE = known_rate if rate is None else rate
+    # Grafana's custom units: "count:" puts the symbol after the scaled number
+    # (1.2M Kč), "currency:" before it (£1.2M).
+    MONEY = unit or (f"count:{symbol}" if after else f"currency:{symbol}")
+    NO_MONEY = f"0 {symbol}" if after else f"{symbol}0"
 
 TYPE = ' and r.vehicle_type =~ /^(${type:regex})$/'
 CARGO = ' and r.cargo =~ /^(${cargo:regex})$/'
@@ -51,6 +93,13 @@ ONE_ROW = ('  |> map(fn: (r) => ({r with k: "all"}))\n'
 
 ECON, FLEET, GAME, SAVE = "openttd_company_economy", "openttd_company_fleet", "openttd_game", "openttd_savegame"
 VEH, LINE, EXP = "openttd_vehicle", "openttd_line", "openttd_company_expenses"
+#: The fields that hold money, per measurement.
+MONEY_FIELDS = {
+    ECON: ["balance", "loan", "income", "value_last_quarter", "value_prev_quarter"],
+    VEH: ["profit_this_year", "profit_last_year", "value"],
+    LINE: ["profit_this_year", "profit_last_year", "value", "worst_vehicle_profit"],
+    EXP: ["this_year", "last_year"],
+}
 TOWN, IND, ACC = "openttd_town_cargo", "openttd_industry_cargo", "openttd_town_acceptance"
 
 #: Set by :func:`build_all`; the dashboard functions below read it.
@@ -66,12 +115,25 @@ def company_filter() -> str:
     return "" if SINGLE else ' and r.company_name =~ /^(${company:regex})$/'
 
 
+def in_currency(fields, money):
+    """Flux that converts the ``money`` fields among ``fields`` (all, if empty) from pounds."""
+    convert = [f for f in money if not fields or f in fields]
+    if RATE == 1 or not convert:
+        return ""
+    value = f"r._value * {RATE}"
+    if fields and len(convert) < len(fields) or not fields:
+        value = "if " + " or ".join(f'r._field == "{f}"' for f in convert) + f" then {value} else r._value"
+    return f"  |> map(fn: (r) => ({{r with _value: {value}}}))\n"
+
+
 def source(measurement, fields, extra="", company=True):
-    """Flux up to and including the filter on measurement, game, fields and company."""
+    """Flux up to and including the filter on measurement, game, fields and company.
+    Money comes out in the chosen currency."""
     cond = f'r._measurement == "{measurement}" and r.game == "${{game}}"'
     if fields:
         cond += " and (" + " or ".join(f'r._field == "{f}"' for f in fields) + ")"
-    return RANGE + f"  |> filter(fn: (r) => {cond}{company_filter() if company else ''}{extra})\n"
+    return (RANGE + f"  |> filter(fn: (r) => {cond}{company_filter() if company else ''}{extra})\n"
+            + in_currency(fields, MONEY_FIELDS.get(measurement, [])))
 
 
 def latest(measurement, fields, extra="", imports="", company=True):
@@ -444,7 +506,8 @@ def overview():
         d.table("Companies now", 0, 16, 12, 6,
                 RANGE + f'  |> filter(fn: (r) => ({measurements}) and r.game == "${{game}}" and ({fields})'
                         f"{company_filter()})\n"
-                "  |> last()\n  |> group()\n"
+                + in_currency([c for c, _, _, _ in columns[1:]], MONEY_FIELDS[ECON])
+                + "  |> last()\n  |> group()\n"
                 '  |> pivot(rowKey: ["company_name"], columnKey: ["_field"], valueColumn: "_value")\n'
                 '  |> sort(columns: ["value_last_quarter"], desc: true)\n',
                 "Latest values per company, sorted by company value. Shows the last 3 minutes regardless "
@@ -490,7 +553,7 @@ def lines():
            "Lines whose vehicles together lost money in the last finished game year.", no_value="0",
            thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
     d.stat("Lost on them", 6, profit + "  |> filter(fn: (r) => r._value < 0)\n  |> sum()\n",
-           "Sum of last year's losses over the losing lines.", unit=MONEY, no_value="£0",
+           "Sum of last year's losses over the losing lines.", unit=MONEY, no_value=NO_MONEY,
            thresholds=[{"color": RED, "value": None}, {"color": OK, "value": 0}])
     d.stat("Profit last year", 9, profit + "  |> sum()\n",
            "Vehicle profit of all lines in the last finished game year (income minus running costs; "
@@ -1349,10 +1412,44 @@ def build_all(out: Path, single: bool) -> list[str]:
     return written
 
 
+MONEY_UNIT = re.compile(r'"(currency[A-Z]{3}|currency:[^"]*|count:[^"]*)"')
+CONVERSION = "  // money in the dashboard's currency"
+
+
+def convert_handmade(path: Path) -> str:
+    """Apply the currency to a dashboard that is not generated: its money units,
+    and one marked line in every query that reads the company economy."""
+    def query(match):
+        lines = [line for line in json.loads(match.group(1)).split("\n") if not line.endswith(CONVERSION)]
+        convert = in_currency([], MONEY_FIELDS[ECON]).rstrip("\n")
+        filters = [i for i, line in enumerate(lines) if line.lstrip().startswith("|> filter(")]
+        if convert and filters and ECON in "\n".join(lines):
+            lines.insert(filters[-1] + 1, convert + CONVERSION)
+        return '"query": ' + json.dumps("\n".join(lines), ensure_ascii=False)
+
+    text = path.read_text(encoding="utf-8")
+    text = MONEY_UNIT.sub(lambda m: json.dumps(MONEY, ensure_ascii=False), text)
+    text = re.sub(r'"query":\s*("(?:[^"\\]|\\.)*")', query, text)
+    json.loads(text)
+    path.write_text(text, encoding="utf-8")
+    return f"{path.name}: currency applied"
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--currency", default=DEFAULT_CURRENCY, metavar="CODE",
+                        help=f"currency to show money in (default {DEFAULT_CURRENCY}): "
+                             + ", ".join(sorted(CURRENCIES)))
+    parser.add_argument("--rate", type=int, help="units of the currency per pound, instead of the game's rate")
+    parser.add_argument("--unit", help='Grafana unit for money, instead of the default for the currency; '
+                                       'for example "currency:financial:Kč:suffix" for unabbreviated amounts')
+    args = parser.parse_args()
+    set_currency(args.currency, args.rate, args.unit)
     here = Path(__file__).resolve().parent
+    print(f"Money in {args.currency.upper()}: pounds x {RATE}, Grafana unit {MONEY}")
     for line in build_all(here, single=False) + build_all(here / "single-company", single=True):
         print(line)
+    print(convert_handmade(here / "openttd-metrics.json"))
 
 
 if __name__ == "__main__":

@@ -632,12 +632,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"balance\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"balance\") and r.company_name =~ /^(${company:regex})$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -694,12 +694,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"value_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -756,12 +756,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"income\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"income\") and r.company_name =~ /^(${company:regex})$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -818,12 +818,12 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"loan\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_economy\" and r.game == \"${game}\" and (r._field == \"loan\") and r.company_name =~ /^(${company:regex})$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"company_name\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyGBP",
+          "unit": "count:Kč",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -1071,7 +1071,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\" or r._measurement == \"openttd_company_fleet\" or r._measurement == \"openttd_company_players\") and r.game == \"${game}\" and (r._field == \"players_online\" or r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"performance_last_quarter\" or r._field == \"cargo_last_quarter\" or r._field == \"total_vehicles\" or r._field == \"total_stations\") and r.company_name =~ /^(${company:regex})$/)\n  |> last()\n  |> group()\n  |> pivot(rowKey: [\"company_name\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"value_last_quarter\"], desc: true)\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"openttd_company_economy\" or r._measurement == \"openttd_company_fleet\" or r._measurement == \"openttd_company_players\") and r.game == \"${game}\" and (r._field == \"players_online\" or r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" or r._field == \"performance_last_quarter\" or r._field == \"cargo_last_quarter\" or r._field == \"total_vehicles\" or r._field == \"total_stations\") and r.company_name =~ /^(${company:regex})$/)\n  |> map(fn: (r) => ({r with _value: if r._field == \"balance\" or r._field == \"loan\" or r._field == \"income\" or r._field == \"value_last_quarter\" then r._value * 41 else r._value}))\n  |> last()\n  |> group()\n  |> pivot(rowKey: [\"company_name\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"value_last_quarter\"], desc: true)\n"
         }
       ],
       "timeFrom": "3m",
@@ -1111,7 +1111,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyGBP"
+                "value": "count:Kč"
               }
             ]
           },
@@ -1123,7 +1123,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyGBP"
+                "value": "count:Kč"
               }
             ]
           },
@@ -1135,7 +1135,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyGBP"
+                "value": "count:Kč"
               }
             ]
           },
@@ -1147,7 +1147,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyGBP"
+                "value": "count:Kč"
               }
             ]
           },
