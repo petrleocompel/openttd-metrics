@@ -51,7 +51,7 @@ ONE_ROW = ('  |> map(fn: (r) => ({r with k: "all"}))\n'
 
 ECON, FLEET, GAME, SAVE = "openttd_company_economy", "openttd_company_fleet", "openttd_game", "openttd_savegame"
 VEH, LINE, EXP = "openttd_vehicle", "openttd_line", "openttd_company_expenses"
-TOWN, IND = "openttd_town_cargo", "openttd_industry_cargo"
+TOWN, IND, ACC = "openttd_town_cargo", "openttd_industry_cargo", "openttd_town_acceptance"
 
 #: Set by :func:`build_all`; the dashboard functions below read it.
 SINGLE = False
@@ -278,6 +278,30 @@ class Dashboard:
         if "cargo" in self.variables:
             variables.append(query_variable("cargo", "Cargo", tags % (
                 "cargo", ', predicate: (r) => r._measurement == "openttd_station_cargo" and r.game == "${game}"')))
+
+        def custom_variable(name, label, choices, multi):
+            options = [{"selected": False, "text": text, "value": value} for text, value in choices]
+            variable = {"name": name, "label": label, "type": "custom", "hide": 0, "multi": multi,
+                        "includeAll": multi, "query": ",".join(f"{text} : {value}" for text, value in choices)}
+            if multi:
+                variable.update(allValue=".*", current={"selected": True, "text": ["All"], "value": ["$__all"]},
+                                options=[{"selected": True, "text": "All", "value": "$__all"}] + options)
+            else:
+                options[0]["selected"] = True
+                variable.update(current=dict(options[0]), options=options)
+            return variable
+
+        if "acceptance" in self.variables:
+            variables += [
+                query_variable("acargo", "Cargo", tags % (
+                    "cargo", ', predicate: (r) => r._measurement == "openttd_town_acceptance" and r.game == "${game}"')),
+                custom_variable("kind", "Accepted by", [("Houses", "houses"), ("Industries", "industry")], True),
+                custom_variable("minpop", "Population", [("Any", "0")] + [
+                    (f"{n:,}".replace(",", " ") + " or more", str(n)) for n in (500, 1000, 2000, 5000)], False),
+                {"name": "town", "label": "Town name contains", "type": "textbox", "hide": 0, "query": "",
+                 "current": {"selected": False, "text": "", "value": ""},
+                 "options": [{"selected": True, "text": "", "value": ""}]},
+            ]
 
         tag = "openttd-single-company" if SINGLE else "openttd"
         return {
@@ -1199,7 +1223,115 @@ def server():
     return d
 
 
-DASHBOARDS = (overview, lines, stations, finances, fleet, opportunities, cargo, company, server)
+# =============================================================================
+# Acceptance: which town takes which cargo
+# =============================================================================
+
+def acceptance():
+    d = Dashboard(
+        "openttd-acceptance", "OpenTTD Acceptance",
+        "Which town accepts which cargo, through its houses or through an industry that belongs to it, and "
+        "how much was delivered there. Houses are read from the map in the savegame. Needs the savegame "
+        "reader (OTTD_SAVE_DIR, and OTTD_NEWGRF_DIR when the game uses a house NewGRF).",
+        ["nocompany", "acceptance"])
+    fields = ["acceptance", "count", "delivered_last_month", "delivered_year", "population"]
+    keys = ["town", "town_id", "cargo", "kind", "acceptor"]
+    # One row per town, cargo and acceptor that really takes the cargo.
+    base = (pivoted(ACC, fields, keys,
+                    " and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/"
+                    " and r.town =~ /(?i)${town:regex}/", company=False)
+            + "  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n")
+    # One row per town, with everything delivered to it.
+    per_town = ('  |> group(columns: ["town", "town_id", "population"])\n'
+                "  |> reduce(identity: {delivered: 0}, fn: (r, accumulator) => "
+                "({delivered: accumulator.delivered + r.delivered_year}))\n  |> group()\n")
+    rule = ("Counted are towns where a bus or lorry stop on the best spot gets at least 8/8 of the cargo "
+            "from houses, and towns with an industry that takes it.")
+
+    d.stat("Towns accepting", 0, base + '  |> unique(column: "town_id")\n  |> count(column: "acceptance")\n',
+           "Towns that accept at least one of the selected cargoes. " + rule, no_value="0")
+    d.stat("Industries accepting", 3,
+           base + '  |> filter(fn: (r) => r.kind == "industry")\n  |> group(columns: ["town_id", "acceptor"])\n'
+           '  |> max(column: "count")\n  |> group()\n  |> sum(column: "count")\n',
+           "Industries that take one of the selected cargoes.", no_value="0")
+    d.stat("People in these towns", 6,
+           base + '  |> unique(column: "town_id")\n  |> sum(column: "population")\n',
+           "Population of the towns listed below.", unit="short", no_value="0")
+    d.stat("Delivered last month", 9, base + '  |> sum(column: "delivered_last_month")\n',
+           "Units of the selected cargoes delivered to the listed towns and their industries in the last "
+           "finished month, by all companies.", unit="short", no_value="0")
+    d.stat("Already delivered to", 12,
+           base + per_town
+           + "  |> reduce(\n      identity: {served: 0, total: 0},\n"
+             "      fn: (r, accumulator) => ({\n"
+             "          served: if r.delivered > 0 then accumulator.served + 1 else accumulator.served,\n"
+             "          total: accumulator.total + 1,\n      }),\n  )\n"
+             '  |> map(fn: (r) => ({text: string(v: r.served) + " of " + string(v: r.total)}))\n',
+           "Listed towns that received one of the selected cargoes in the last twelve months.",
+           text_field="text")
+    d.stat("Largest without delivery", 15,
+           base + per_town + "  |> filter(fn: (r) => r.delivered == 0)\n"
+           '  |> sort(columns: ["population"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: ["town"])\n',
+           "The largest listed town that received none of the selected cargoes in the last twelve months.",
+           text_field="town", no_value="None")
+    d.stat("Most delivered to", 18,
+           base + per_town + "  |> filter(fn: (r) => r.delivered > 0)\n"
+           '  |> sort(columns: ["delivered"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: ["town"])\n',
+           "The listed town that received the most of the selected cargoes in the last twelve months.",
+           text_field="town", no_value="None")
+    d.snapshot_age()
+
+    d.add("table", "What each town accepts", 0, 3, 14, 19,
+          base
+          + "  |> map(fn: (r) => ({town: r.town, town_id: r.town_id, population: r.population, cargo: r.cargo,\n"
+            '      text: if r.kind == "houses" then string(v: r.acceptance) + "/8"\n'
+            '          else (if r.count > 1 then string(v: r.count) + "× " else "") + r.acceptor}))\n'
+            '  |> group(columns: ["town", "town_id", "population", "cargo"])\n'
+            "  |> reduce(identity: {text: \"\"}, fn: (r, accumulator) => ({text: if accumulator.text == \"\" "
+            'then r.text else accumulator.text + ", " + r.text}))\n'
+            "  |> group()\n"
+            '  |> pivot(rowKey: ["town", "town_id", "population"], columnKey: ["cargo"], valueColumn: "text")\n'
+            '  |> sort(columns: ["population"], desc: true)\n',
+          "Every town that accepts one of the selected cargoes, largest first, with a column per cargo. "
+          "A number such as 14/8 is what the houses give a bus or lorry stop on the best spot of the town: "
+          "8/8 is the least a station needs, and the more there is, the less the exact spot matters. "
+          "A name is an industry of the town that takes the cargo. Empty means not accepted.",
+          fieldConfig={"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"},
+                                               "filterable": True}},
+                       "overrides": [
+                           {"matcher": {"id": "byName", "options": "Town"}, "properties": width(170)},
+                           {"matcher": {"id": "byName", "options": "Population"},
+                            "properties": [{"id": "unit", "value": "locale"}] + width(105)}]},
+          options={"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+          transformations=[{"id": "organize", "options": {
+              "excludeByName": {"town_id": True}, "includeByName": {},
+              "indexByName": {"town": 0, "population": 1},
+              "renameByName": {"town": "Town", "population": "Population"}}}])
+
+    d.bars("Towns accepting each cargo", 14, 3, 10, 7,
+           base + '  |> group(columns: ["cargo", "kind"])\n  |> unique(column: "town_id")\n'
+           '  |> count(column: "acceptance")\n  |> group()\n'
+           '  |> pivot(rowKey: ["cargo"], columnKey: ["kind"], valueColumn: "acceptance")\n'
+           "  |> map(fn: (r) => ({cargo: r.cargo,\n"
+           "      Houses: if exists r.houses then r.houses else 0,\n"
+           "      Industries: if exists r.industry then r.industry else 0}))\n"
+           '  |> sort(columns: ["Houses", "Industries"], desc: true)\n',
+           "Number of listed towns that accept each cargo through their houses, and through an industry.",
+           "cargo", minimum=0, legend=True, colors={"Houses": BLUE, "Industries": ORANGE})
+    d.table(
+        "Deliveries", 14, 10, 10, 12,
+        base + '  |> sort(columns: ["delivered_year", "population"], desc: true)\n',
+        "Every accepting town and cargo with what was delivered there by all companies, most delivered "
+        "first. A zero is a place that accepts the cargo and gets none.",
+        [("town", "Town", None, None), ("cargo", "Cargo", None, width(105)),
+         ("acceptor", "Accepted by", None, width(125)),
+         ("delivered_last_month", "Last month", "short", width(100)),
+         ("delivered_year", "Last 12 months", "short", width(125)),
+         ("population", "Population", "locale", width(100))])
+    return d
+
+
+DASHBOARDS = (overview, lines, stations, finances, fleet, opportunities, cargo, acceptance, company, server)
 
 
 def build_all(out: Path, single: bool) -> list[str]:

@@ -131,6 +131,12 @@ PLYR = [("name", "str"), ("yearly_expenses", "i64[]"),
         ("old_economy", [("income", "i64"), ("delivered_cargo", "u32[]")])]
 PATS = [("game_creation.landscape", "u8")]
 NGRF = [("filename", "str"), ("ident.grfid", "u32")]
+MAPS = [("dim_x", "u32"), ("dim_y", "u32")]
+HIDS = [("grfid", "u32"), ("entity_id", "u16"), ("substitute_id", "u16")]
+# OpenTTD 16 also records what was delivered to a town and to an industry.
+CITY_16 = CITY + [("accepted", [("cargo", "u8"), ("history", [("accepted", "u32")])])]
+INDY_16 = INDY + [("accepted", [("cargo", "u8"), ("waiting", "u16"),
+                                ("history", [("accepted", "u16"), ("waiting", "u16")])])]
 
 
 def vehicle(kind: str, **common) -> dict:
@@ -240,6 +246,14 @@ def test_reads_wanted_chunks_and_skips_the_rest(save_path):
     assert chunks["CITY"][0]["supplied"][1] == {"cargo": 2, "history": months((5, 0), (0, 0))}
     assert sorted(chunks["VEHS"]) == [0, 1, 2, 3, 7]
     assert chunks["XXXX"] == {}
+
+
+def test_map_chunks_are_returned_raw_on_request(save_path):
+    _, data = sg.read_savegame(save_path)
+    chunks = sg.read_chunks(data, ["DATE"], raw=["MAPT", "MAP2"])
+    assert chunks["MAPT"] == b"\x01" * 70000
+    assert chunks["MAP2"] == b""          # not in this savegame
+    assert chunks["DATE"][0]["date"] == 715495
 
 
 def test_uncompressed_and_zlib_saves(tmp_path):
@@ -433,13 +447,241 @@ def test_town_names_are_found_inside_tar_archives(tmp_path):
         table("STNN", STNN, {0: {"facilities": 1, "normal": [{
             "base": [{"town": 1, "string_id": 0x6016}], "goods": []}]}}),
     ))
-    snap = sg.parse_snapshot(path, sg.TownNameCache(newgrf))
+    snap = sg.parse_snapshot(path, sg.NewGrfCache(newgrf))
     assert snap.stations[0].name == "Kakyo Docks"
     assert snap.towns_named
 
     # Without the NewGRF directory the station is still reported.
-    snap = sg.parse_snapshot(path, sg.TownNameCache(None))
+    snap = sg.parse_snapshot(path, sg.NewGrfCache(None))
     assert snap.stations[0].name == "Town #0 Docks"
+
+
+# ---------------------------------------------------------------------------
+# Houses: town population and what towns accept
+# ---------------------------------------------------------------------------
+
+HOUSE_GRFID = int.from_bytes(b"HOUS", "little")
+
+
+def house_grf() -> bytes:
+    """A house set. Action 00: feature, properties, houses, first id, then per
+    property its number and one value per house."""
+    cargo_table = b"\x00\x08\x01\x03\x00" + b"\x09" + b"PASS" + b"GOOD" + b"BEER"
+    # "Disable the built-in house 5", and a property for a house not defined yet.
+    not_a_house = b"\x00\x07\x02\x01\x05" + b"\x08\xff" + b"\x0b\x63"
+    office = (b"\x00\x07\x06\x01\x04"
+              + b"\x08\x00"                          # stands in for the tall office block
+              + b"\x0b\x32"                          # population 50
+              + b"\x20\x02\x00\x01"                  # watched cargoes: skipped
+              + b"\x24\x01\x00\x07\x00"              # badges: skipped
+              + b"\x23\x03\x00\x08\x02\x08\x01\x08"  # accepts PASS 8, BEER 8, GOOD 8
+              + b"\x15\x03")                         # and replaces the built-in church
+    shrines = (b"\x00\x07\x04\x02\x05"
+               + b"\x08\x03\x03"                     # both stand in for the church
+               + b"\x0d\x04\x02"                     # passengers
+               + b"\x0e\x02\x00"                     # mail
+               + b"\x0f\xfd\x03")                    # third cargo: 3 of food, 3 of goods
+    relabel = b"\x00\x07\x01\x01\x06" + b"\x1e\x01\x00\x09\x00"   # GOOD, PASS, no such cargo
+    unknown = b"\x00\x07\x02\x01\x07" + b"\x08\x00" + b"\x7f\x01"  # a property from the future
+    late = b"\x00\x07\x01\x01\x08" + b"\x08\x03"
+    return grf(b"HOUS", cargo_table, not_a_house, office, shrines, relabel, unknown, late)
+
+
+def test_grf_houses():
+    houses = sg.parse_grf_houses(house_grf())
+    assert houses.grfid == HOUSE_GRFID
+    assert sorted(houses.houses) == [4, 5, 6, 7, 8]
+    assert houses.overrides == {3: 4}
+    assert houses.houses[4].population == 50
+    assert houses.houses[4].accepts == [["PASS", 8], ["BEER", 8], ["GOOD", 8]]
+    assert houses.houses[5].population == 5              # copied from the church
+    assert houses.houses[5].accepts == [["PASS", 4], ["MAIL", 2], ["*food", 3]]
+    assert houses.houses[6].accepts == [["GOOD", 2], ["PASS", 0], ["*goods", 0]]
+    # What was read before the unknown property stays, and so do later sprites.
+    assert houses.houses[7].population == 187
+    assert houses.houses[8].accepts == [["PASS", 2], ["MAIL", 0], ["GOOD", 0]]
+
+
+def test_grf_houses_without_a_cargo_table_use_default_cargo_numbers():
+    houses = sg.parse_grf_houses(grf(b"HOUS", b"\x00\x07\x02\x01\x00" + b"\x08\x00"
+                                     + b"\x23\x02\x00\x08\x0c\x04"))
+    assert houses.houses[0].accepts == [[("bit", 0), 8], [("bit", 12), 4]]
+    assert sg.parse_grf_houses(grf(b"ABCD")) is None
+    assert sg.parse_grf_houses(town_grf()) is None
+
+
+def test_built_in_house_table():
+    assert len(sg.ORIGINAL_HOUSES) == sg.NEW_HOUSE_OFFSET == 110
+    assert sg.ORIGINAL_HOUSES[0].population == 187
+    assert sg.ORIGINAL_HOUSES[0].accepts == [["PASS", 8], ["MAIL", 3], ["GOOD", 4]]
+    assert sg.ORIGINAL_HOUSES[109].accepts == [["PASS", 3], ["MAIL", 2], ["FZDR", 4]]
+
+
+@pytest.mark.parametrize("landscape,custom,cargo,name", [
+    (0, False, "GOOD", "Goods"), (0, False, "FOOD", None), (0, False, "*food", None),
+    (1, False, "*food", "Food"), (1, False, ("bit", 12), "Food"), (1, False, ("slot", 10), "Food"),
+    (1, False, ("bit", 15), None), (1, False, ("slot", 40), None), (1, False, None, None),
+    (3, False, "*goods", "Sweets"), (3, False, "*food", "Fizzy Drinks"), (3, False, "GOOD", None),
+    # An industry set replaces the cargo table: only the label is known.
+    (0, True, "BEER", "BEER"), (0, True, "*goods", "GOOD"), (0, True, ("bit", 0), None),
+])
+def test_house_cargo_names(landscape, custom, cargo, name):
+    chunks = {"PATS": {0: {"game_creation.landscape": landscape}}, "IIDS": {0: {}} if custom else {}}
+    assert sg._house_cargo_names(chunks)(cargo) == name
+
+
+def test_best_spot_is_what_one_small_station_covers():
+    size = 16
+    tiles = {y * size + x: amount for (x, y), amount in {
+        (0, 0): 1, (6, 0): 2, (7, 0): 4, (3, 6): 8, (0, 9): 16, (15, 3): 32, (9, 15): 64}.items()}
+
+    def brute_force(radius):
+        best = 0
+        for cy in range(size):
+            for cx in range(size):
+                best = max(best, sum(amount for tile, amount in tiles.items()
+                                     if abs(tile % size - cx) <= radius and abs(tile // size - cy) <= radius))
+        return best
+
+    for radius in (0, 1, 3, 4, 9):
+        assert sg._best_spot(tiles, size, radius) == brute_force(radius)
+    # A stop covers seven by seven tiles: columns 1 to 7 here, not 0 to 7.
+    assert sg._best_spot({0: 1, 6: 2, 7: 4}, size, 3) == 6
+    assert sg._best_spot({15: 5, 16: 5}, size, 3) == 5    # the map does not wrap around
+    assert sg._best_spot({}, size, 3) == 0
+
+
+def house_map(houses: dict, size: int = 16, version: int = 368) -> list[bytes]:
+    """houses: {(x, y): (town, house id, completed)}"""
+    n = size * size
+    types, m2, m3, m4, m8 = bytearray(n), bytearray(2 * n), bytearray(n), bytearray(n), bytearray(2 * n)
+    types[5], m2[10:12] = 0x21, b"\x00\x00"      # a road owned by town 0 is not a house
+    for (x, y), (town, house_id, completed) in houses.items():
+        tile = y * size + x
+        types[tile] = 0x32
+        m2[2 * tile:2 * tile + 2] = struct.pack(">H", town)
+        m3[tile] = 0x80 if completed else 0x10
+        if version >= 348:
+            m8[2 * tile:2 * tile + 2] = struct.pack(">H", 0xF000 | house_id)
+        else:
+            m4[tile] = house_id & 0xFF
+            m3[tile] |= (house_id >> 8) << 6
+    return [table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}}),
+            riff("MAPT", bytes(types)), riff("MAP2", bytes(m2)), riff("M3LO", bytes(m3)),
+            riff("M3HI", bytes(m4)), riff("MAP8", bytes(m8))]
+
+
+def town_save() -> bytes:
+    return savegame(
+        *house_map({
+            (2, 2): (0, 0, True),      # tall office block: 187 people, 8/8 passengers, 3 mail, 4 goods
+            (3, 2): (0, 0, False),     # the same, still being built: accepts, but nobody lives there
+            (10, 2): (0, 3, True),     # a church, which the house set replaces by its office
+            (2, 10): (0, 37, True),    # a sub-arctic house: 15 people, 3 passengers, 1 mail, 1 food
+            (12, 12): (2, 110, True),  # house set: 4 passengers, 2 mail, 3 food
+            (13, 12): (2, 111, True),  # house set: 2 goods
+            (0, 15): (9, 0, True),     # no such town
+        }),
+        table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
+        table("NGRF", NGRF, {0: {"filename": "houses.grf", "ident.grfid": HOUSE_GRFID}}),
+        table("HIDS", HIDS, {110: {"grfid": HOUSE_GRFID, "entity_id": 5, "substitute_id": 3},
+                             111: {"grfid": HOUSE_GRFID, "entity_id": 6, "substitute_id": 3}}),
+        table("CITY", CITY_16, {
+            0: {"name": "Alpha", "accepted": [
+                {"cargo": 5, "history": [{"accepted": a} for a in (7, 30, 20, *[1] * 11, 999)]},
+                {"cargo": 1, "history": [{"accepted": 4}, {"accepted": 4}]},   # not to houses
+            ]},
+            2: {"name": "Gamma"},
+        }),
+        table("INDY", INDY_16, {
+            0: {"town": 1, "type": 1, "accepted": [
+                {"cargo": 1, "history": [{"accepted": 5}, {"accepted": 40}, {"accepted": 60}]}]},
+            1: {"town": 1, "type": 1, "accepted": [{"cargo": 1}]},             # nothing delivered yet
+            2: {"town": 3, "type": 6, "accepted": [{"cargo": 4}, {"cargo": 6}, {"cargo": 9},
+                                                   {"cargo": 0xFF}]},
+            3: {"town": 9, "type": 1, "accepted": [{"cargo": 1}]},             # no such town
+        }),
+    )
+
+
+def acceptance(town) -> list[tuple]:
+    return [(a.cargo, a.acceptor, a.acceptance, a.count, a.delivered_last_month, a.delivered_year)
+            for a in town.accepts]
+
+
+def test_town_population_and_acceptance(tmp_path):
+    newgrf = tmp_path / "newgrf"
+    newgrf.mkdir()
+    (newgrf / "houses.grf").write_bytes(house_grf())
+    path = tmp_path / "a.sav"
+    path.write_bytes(town_save())
+    snap = sg.parse_snapshot(path, sg.NewGrfCache(newgrf))
+    alpha, gamma = snap.towns
+
+    assert snap.houses == 6 and snap.houses_known
+    assert (alpha.population, alpha.houses) == (187 + 50 + 15, 4)
+    assert acceptance(alpha) == [
+        # The two office tiles are next to each other; the third goods house is too far away.
+        ("Goods", "Houses", 8, 3, 30, 60),
+        ("Mail", "Houses", 6, 3, 0, 0),
+        ("Passengers", "Houses", 16, 4, 0, 0),
+        ("Coal", "Power Station", 8, 2, 40, 100),
+    ]
+    assert (gamma.population, gamma.houses) == (10, 2)
+    assert acceptance(gamma) == [
+        ("Goods", "Houses", 2, 1, 0, 0),
+        ("Mail", "Houses", 2, 1, 0, 0),
+        ("Passengers", "Houses", 4, 1, 0, 0),
+        ("Grain", "Factory", 8, 1, 0, 0),
+        ("Livestock", "Factory", 8, 1, 0, 0),
+        ("Steel", "Factory", 8, 1, 0, 0),
+    ]
+
+    lines = sg.snapshot_to_lines(snap, "g", "5")
+    assert "openttd_town,game=g,town=Alpha,town_id=0 population=252i,houses=4i,is_city=0i 5" in lines
+    assert ("openttd_town_acceptance,game=g,town=Alpha,town_id=0,cargo=Goods,kind=houses,acceptor=Houses "
+            "acceptance=8i,count=3i,delivered_last_month=30i,delivered_year=60i,population=252i 5") in lines
+    assert ("openttd_town_acceptance,game=g,town=Alpha,town_id=0,cargo=Coal,kind=industry,"
+            "acceptor=Power\\ Station "
+            "acceptance=8i,count=2i,delivered_last_month=40i,delivered_year=100i,population=252i 5") in lines
+    assert lines[-1].endswith(",houses=6i,houses_known=1i 5")
+
+
+def test_unknown_house_set_reports_no_house_acceptance(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(town_save())
+    snap = sg.parse_snapshot(path)          # the house set is not available
+    alpha, gamma = snap.towns
+    assert snap.houses == 6 and not snap.houses_known
+    assert (alpha.population, alpha.houses) == (0, 4)
+    # A guess would be wrong; industries do not depend on the house set.
+    assert acceptance(alpha) == [("Coal", "Power Station", 8, 2, 40, 100)]
+    assert [a.acceptor for a in gamma.accepts] == ["Factory"] * 3
+    lines = sg.snapshot_to_lines(snap, "g", "5")
+    assert not [l for l in lines if l.startswith("openttd_town,") or "kind=houses" in l]
+    assert lines[-1].endswith(",houses=6i,houses_known=0i 5")
+
+
+def test_house_ids_of_older_savegames(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(savegame(
+        *house_map({(1, 1): (0, 0, True), (2, 1): (0, 3, True)}, version=340),
+        table("CITY", CITY, {0: {"name": "Alpha"}}),
+        version=340,
+    ))
+    snap = sg.parse_snapshot(path)
+    assert snap.towns[0].population == 187 + 5
+    assert acceptance(snap.towns[0]) == [("Goods", "Houses", 4, 1, 0, 0), ("Mail", "Houses", 3, 1, 0, 0),
+                                         ("Passengers", "Houses", 10, 2, 0, 0)]
+
+
+def test_map_of_the_wrong_size_is_ignored(tmp_path):
+    path = tmp_path / "a.sav"
+    chunks = house_map({(1, 1): (0, 0, True)})
+    path.write_bytes(savegame(chunks[0], riff("MAPT", b"\x30" * 10), *chunks[2:],
+                              table("CITY", CITY, {0: {"name": "Alpha"}})))
+    snap = sg.parse_snapshot(path)
+    assert snap.houses == 0 and snap.towns[0].accepts == []
 
 
 # ---------------------------------------------------------------------------
@@ -484,7 +726,8 @@ def test_line_protocol(save_path):
             "cargo=Coal delivered_last_quarter=4500i 1700000000") in lines
     assert by_measurement["openttd_savegame"][0] == (
         "openttd_savegame,game=my\\ game save_version=368i,game_date=715495i,paused=1i,file_size=1234i,"
-        "parse_ms=56i,vehicles=4i,lines=3i,stations=2i,towns=2i,industries=3i,towns_named=1i 1700000000")
+        "parse_ms=56i,vehicles=4i,lines=3i,stations=2i,towns=2i,industries=3i,towns_named=1i,"
+            "houses=0i,houses_known=1i 1700000000")
     assert by_measurement["openttd_town_cargo"] == [
         "openttd_town_cargo,game=my\\ game,town=Alpha,town_id=0,cargo=Passengers produced_last_month=100i,"
         "transported_last_month=40i,produced_year=210i,transported_year=51i,is_city=1i 1700000000"]

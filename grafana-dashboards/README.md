@@ -24,6 +24,7 @@ Both sets can be installed side by side; their UIDs and tags differ
 | `openttd-fleet.json` | OpenTTD Fleet | Which vehicles are old, unreliable, stopped or running empty? | Savegame |
 | `openttd-opportunities.json` | OpenTTD Opportunities | Where to build next: which towns and industries produce a lot and have little or none of it carried? | Savegame |
 | `openttd-cargo.json` | OpenTTD Cargo | Per cargo type: what the map produces, how much is carried, what waits, what the fleet can hold and what was delivered. | Savegame |
+| `openttd-acceptance.json` | OpenTTD Acceptance | Which town accepts which cargo, through its houses or an industry, and has anything been delivered there? Filters: cargo, houses or industries, population, town name. | Savegame |
 | `openttd-company.json` | OpenTTD Company | How does the company develop from quarter to quarter: value, rating, cargo, cash, yearly result, local authority ratings? | Admin port, savegame for two panels |
 | `openttd-server.json` | OpenTTD Server | Is the game running, who is online, how long did people play, how big is the savegame? | Admin port, savegame for four panels |
 | `openttd-metrics.json` | OpenTTD Metrics | Long scrolling dashboard, with the industry panel for the optional GameScript. | Admin port, GameScript |
@@ -32,7 +33,7 @@ Dashboards marked *Savegame* stay empty until the bridge reads the server's save
 see [Savegame metrics](../README.md#savegame-metrics).
 
 *OpenTTD Metrics* exists only in this directory. Towns and industries belong to nobody,
-so *Opportunities* has no company filter in either set.
+so *Opportunities* and *Acceptance* have no company filter in either set.
 
 ## Installing
 

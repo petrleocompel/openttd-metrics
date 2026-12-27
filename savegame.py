@@ -5,6 +5,8 @@ which vehicle or line loses money, where cargo piles up, what a company
 spends its money on - lives only inside the game state. OpenTTD writes
 that state to disk on every autosave, in a self-describing table format,
 so this module reads the newest savegame and turns it into metrics.
+What a town accepts is not stored at all; it is added up from the house
+tiles of the map, the way the game does it for a station.
 
 Nothing is ever written to the savegame or its directory.
 
@@ -15,10 +17,10 @@ not have are reported as zero.
 
 from __future__ import annotations
 
-import io
 import logging
 import lzma
 import os
+import re
 import struct
 import tarfile
 import threading
@@ -157,13 +159,18 @@ def _read_object(r: _Reader, fields: list) -> dict:
     return obj
 
 
-def read_chunks(data: bytes, wanted: Iterable[str]) -> dict[str, dict[int, dict]]:
+def read_chunks(data: bytes, wanted: Iterable[str],
+                raw: Iterable[str] = ()) -> dict[str, dict[int, dict]]:
     """Parse the ``wanted`` table chunks into ``{chunk: {index: record}}``.
 
-    Other chunks (the map, mostly) are skipped without being decoded.
+    The map is stored as plain byte arrays, one chunk per tile field. Those
+    named in ``raw`` are returned as ``bytes`` (empty if absent); every other
+    chunk is skipped without being decoded.
     """
     wanted = set(wanted)
-    out: dict[str, dict[int, dict]] = {name: {} for name in wanted}
+    raw = set(raw)
+    out: dict = {name: {} for name in wanted}
+    out.update({name: b"" for name in raw})
     r = _Reader(data)
     try:
         while True:
@@ -176,7 +183,10 @@ def read_chunks(data: bytes, wanted: Iterable[str]) -> dict[str, dict[int, dict]
             if ctype == _CH_RIFF:
                 length = ((mode >> 4) << 24) | (r.u8() << 16)
                 length |= struct.unpack(">H", r.take(2))[0]
-                r.pos += length
+                if chunk_id in raw:
+                    out[chunk_id] = r.take(length)
+                else:
+                    r.pos += length
                 continue
             if ctype not in (_CH_ARRAY, _CH_SPARSE_ARRAY, _CH_TABLE, _CH_SPARSE_TABLE):
                 raise SaveError(f"chunk {chunk_id}: unknown chunk type {ctype}")
@@ -337,69 +347,273 @@ def parse_grf_town_names(data: bytes) -> Optional[GrfTownNames]:
     return names if names and names.styles else None
 
 
-def _iter_grf_files(newgrf_dir: Path) -> Iterable[tuple[str, Callable[[], bytes]]]:
-    """Yield ``(lower-case name, reader)`` for GRFs in a directory and its tars."""
+def _grf_id(data: bytes) -> Optional[int]:
+    """The GRF id a file declares in its Action 08."""
+    for sprite in _grf_pseudo_sprites(data):
+        if len(sprite) >= 6 and sprite[0] == 0x08:
+            return int.from_bytes(sprite[2:6], "little")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# NewGRF houses (newgrf/newgrf_act0_houses.cpp, Action 00 feature 07)
+# ---------------------------------------------------------------------------
+
+#: Ids below this are the houses built into OpenTTD (house.h).
+NEW_HOUSE_OFFSET = 110
+
+# The built-in houses (table/town_land.h), by id:
+# population:passengers:mail:third cargo, acceptance in eighths of a tile.
+# The third cargo is Goods, Food, Candy (sweets) or fiZzy drinks.
+_ORIGINAL_HOUSE_TABLE = (
+    "187:8:3:4G 85:8:3:4G 40:8:3:1G 5:2:0:0G 220:10:4:6G 220:10:4:6G 30:4:1:0G 140:6:1:2G 0:6:1:2G 0:2:0:0G "
+    "0:2:0:0G 0:2:0:0G 0:2:0:0G 150:8:2:4G 95:6:2:3G 95:6:2:3G 95:6:2:3G 130:10:3:6G 6:6:3:8G 110:6:2:6G "
+    "65:4:0:0G 0:4:0:0G 0:4:0:0G 0:4:0:0G 15:3:1:0G 12:3:1:0G 13:3:1:0G 100:7:2:2G 170:8:3:3G 100:6:2:3G "
+    "180:8:3:3G 35:8:2:2G 65:4:0:0G 0:4:0:0G 0:4:0:0G 0:4:0:0G 140:8:3:2G 15:3:1:1F 15:3:1:1F 35:8:2:2G "
+    "180:8:2:3G 0:8:2:3G 0:8:2:3G 0:8:2:3G 80:5:2:2F 80:5:2:2F 16:3:1:2F 16:3:1:2F 14:3:1:2F 14:3:1:2F "
+    "135:8:3:4G 135:8:3:4G 170:9:3:4G 170:9:3:4G 210:10:3:5G 210:10:3:5G 10:2:1:1F 10:2:1:1F 25:3:1:1F 25:3:1:1F "
+    "6:2:0:0G 6:2:0:0G 17:3:1:1F 17:3:1:1F 90:6:2:3G 90:6:2:3G 140:6:1:3F 0:6:1:2G 140:6:1:3F 0:6:1:2G "
+    "105:7:2:3G 105:7:2:3G 190:9:3:4G 190:9:3:4G 250:7:2:2G 0:7:2:2G 250:7:2:2G 0:7:2:2G 16:3:1:2F 16:3:1:2F "
+    "16:3:1:2F 7:3:1:1F 45:6:2:1G 8:2:0:0G 18:3:1:2F 90:6:2:1G 120:6:2:1G 250:8:3:4G 0:8:3:4G 80:6:2:1G "
+    "180:8:3:4G 8:2:0:0C 18:6:2:2C 7:3:1:1C 15:3:1:2C 17:3:1:2C 19:3:1:2C 21:3:1:2C 75:8:4:2C 35:4:1:2C "
+    "0:4:1:2C 85:8:4:2C 11:3:1:1C 10:3:1:1C 67:8:4:4Z 86:8:4:4Z 95:8:4:2C 30:4:1:2C 25:3:1:2C 18:3:2:4Z"
+)
+_THIRD_CARGO = {"G": "GOOD", "F": "FOOD", "C": "SWET", "Z": "FZDR"}
+
+# Property 0F says "goods" or "food" and leaves the climate to decide what that is.
+_GOODS_OR_SWEETS, _FOOD_OR_FIZZY = "*goods", "*food"
+
+# Bytes each house property takes; 20, 23 and 24 are lists and handled apart.
+_HOUSE_PROP_SIZE = {
+    0x08: 1, 0x09: 1, 0x0A: 2, 0x0B: 1, 0x0C: 1, 0x0D: 1, 0x0E: 1, 0x0F: 1, 0x10: 2, 0x11: 1,
+    0x12: 2, 0x13: 2, 0x14: 1, 0x15: 1, 0x16: 1, 0x17: 4, 0x18: 1, 0x19: 1, 0x1A: 1, 0x1B: 1,
+    0x1C: 1, 0x1D: 1, 0x1E: 4, 0x1F: 1, 0x21: 2, 0x22: 2,
+}
+_HOUSE_ACCEPTS_MAX = 16
+
+
+@dataclass
+class HouseSpec:
+    """What one tile of a house means to a town."""
+    population: int
+    #: [cargo, eighths] per slot. A cargo is a four-letter label, ``("bit", n)``
+    #: or ``("slot", n)`` for a GRF without a cargo table, or one of the two
+    #: property 0F placeholders. See :func:`_house_cargo_names`.
+    accepts: list
+
+    def copy(self) -> "HouseSpec":
+        return HouseSpec(self.population, [list(a) for a in self.accepts])
+
+    def slot(self, index: int) -> list:
+        while len(self.accepts) <= index:
+            self.accepts.append([None, 0])
+        return self.accepts[index]
+
+
+def _original_houses() -> list[HouseSpec]:
+    out = []
+    for entry in _ORIGINAL_HOUSE_TABLE.split():
+        population, passengers, mail, third = entry[:-1].split(":")
+        out.append(HouseSpec(int(population), [["PASS", int(passengers)], ["MAIL", int(mail)],
+                                               [_THIRD_CARGO[entry[-1]], int(third)]]))
+    return out
+
+
+ORIGINAL_HOUSES = _original_houses()
+
+
+@dataclass
+class GrfHouses:
+    grfid: int
+    #: The GRF's own house id -> spec.
+    houses: dict[int, HouseSpec] = field(default_factory=dict)
+    #: Built-in house id -> the GRF house that replaces it.
+    overrides: dict[int, int] = field(default_factory=dict)
+
+
+def parse_grf_houses(data: bytes) -> Optional[GrfHouses]:
+    """Extract population and cargo acceptance of the houses a GRF defines.
+
+    Only the properties are read. A set that decides acceptance in a callback,
+    or defines houses differently depending on its parameters, is reported by
+    the last value its properties give.
+    """
+    out: Optional[GrfHouses] = None
+    version = 8
+    cargo_table: dict[int, str] = {}
+
+    def translate(index: int):
+        if cargo_table:
+            return cargo_table.get(index)
+        return ("slot", index) if version < 7 else ("bit", index)
+
+    for sprite in _grf_pseudo_sprites(data):
+        if len(sprite) >= 6 and sprite[0] == 0x08:
+            version = sprite[1]
+            out = GrfHouses(int.from_bytes(sprite[2:6], "little"))
+            continue
+        if len(sprite) < 6 or sprite[0] != 0x00 or sprite[1] not in (0x07, 0x08) or out is None:
+            continue
+        feature, props, count = sprite[1], sprite[2], sprite[3]
+        pos = 5
+        first = sprite[4]
+        if first == 0xFF:
+            first = int.from_bytes(sprite[5:7], "little")
+            pos = 7
+        try:
+            for _ in range(props):
+                prop = sprite[pos]
+                pos += 1
+                if feature == 0x08:
+                    if prop != 0x09:
+                        break  # some other global property, of unknown size
+                    for i in range(count):
+                        cargo_table[first + i] = sprite[pos:pos + 4].decode("latin-1")
+                        pos += 4
+                    continue
+                for house_id in range(first, first + count):
+                    spec = out.houses.get(house_id)
+                    if prop == 0x20:    # watched cargoes
+                        pos += 1 + sprite[pos]
+                    elif prop == 0x24:  # badges
+                        pos += 2 + 2 * int.from_bytes(sprite[pos:pos + 2], "little")
+                    elif prop == 0x23:  # the complete list of accepted cargoes
+                        n = sprite[pos]
+                        pairs = [[translate(sprite[pos + 1 + 2 * i]), sprite[pos + 2 + 2 * i]]
+                                 for i in range(n)]
+                        pos += 1 + 2 * n
+                        if spec is not None and n <= _HOUSE_ACCEPTS_MAX:
+                            spec.accepts = pairs
+                    else:
+                        size = _HOUSE_PROP_SIZE[prop]
+                        if len(sprite) < pos + size:
+                            raise IndexError(prop)
+                        value = int.from_bytes(sprite[pos:pos + size], "little")
+                        pos += size
+                        if prop == 0x08:
+                            # Only the first definition copies the house it stands in for.
+                            if spec is None and value < NEW_HOUSE_OFFSET:
+                                out.houses[house_id] = ORIGINAL_HOUSES[value].copy()
+                        elif spec is None:
+                            pass
+                        elif prop == 0x0B:
+                            spec.population = value
+                        elif prop in (0x0D, 0x0E):
+                            spec.slot(prop - 0x0D)[1] = value
+                        elif prop == 0x0F:
+                            signed = value - 256 if value > 127 else value
+                            spec.slot(2)[:] = [_GOODS_OR_SWEETS if signed >= 0 else _FOOD_OR_FIZZY,
+                                               abs(signed)]
+                        elif prop == 0x15:
+                            if value < NEW_HOUSE_OFFSET:
+                                out.overrides[value] = house_id
+                        elif prop == 0x1E and value != 0xFFFFFFFF:
+                            for slot in range(3):
+                                cargo = translate(value >> (8 * slot) & 0xFF)
+                                if cargo is None:
+                                    spec.slot(slot)[1] = 0
+                                else:
+                                    spec.slot(slot)[0] = cargo
+        except (IndexError, KeyError):
+            # A property this reader does not know; the rest of the sprite is unreadable.
+            log.debug("GRF %08x: unreadable house definition", _swap32(out.grfid))
+    return out if out is not None and out.houses else None
+
+
+# ---------------------------------------------------------------------------
+# Finding the NewGRF files a game uses
+# ---------------------------------------------------------------------------
+
+def _iter_grf_files(newgrf_dir: Path) -> Iterable[tuple[str, int, Callable[[], bytes]]]:
+    """Yield ``(lower-case name, size, reader)`` for GRFs in a directory and its tars."""
+
+    def member_reader(path: Path, member: str) -> Callable[[], bytes]:
+        def read() -> bytes:
+            try:
+                with tarfile.open(path) as tar:
+                    handle = tar.extractfile(member)
+                    return handle.read() if handle is not None else b""
+            except tarfile.TarError as exc:
+                raise OSError(str(exc)) from exc
+        return read
+
     for path in sorted(newgrf_dir.rglob("*")):
         if not path.is_file():
             continue
         lower = path.name.lower()
         try:
             if lower.endswith(".grf"):
-                yield str(path.relative_to(newgrf_dir)).lower(), path.read_bytes
+                yield str(path.relative_to(newgrf_dir)).lower(), path.stat().st_size, path.read_bytes
             elif lower.endswith(".tar"):
                 with tarfile.open(path) as tar:
-                    for member in tar:
-                        if member.isfile() and member.name.lower().endswith(".grf"):
-                            handle = tar.extractfile(member)
-                            if handle is None:
-                                continue
-                            content = handle.read()
-                            yield (f"{path.name}/{member.name}".lower(),
-                                   lambda content=content: content)
+                    members = [(m.name, m.size) for m in tar
+                               if m.isfile() and m.name.lower().endswith(".grf")]
+                for member, size in members:
+                    yield f"{path.name}/{member}".lower(), size, member_reader(path, member)
         except (OSError, tarfile.TarError) as exc:
             log.debug("Cannot read %s: %s", path, exc)
 
 
-class TownNameCache:
-    """Finds and caches the NewGRF town name generators a game uses."""
+class NewGrfCache:
+    """Finds the NewGRF files a game uses and caches what was read from them."""
 
     #: GRFs larger than this are graphics sets, not town names.
-    MAX_GRF_SIZE = 4 * 1024 * 1024
+    MAX_TOWN_NAME_GRF_SIZE = 4 * 1024 * 1024
 
     def __init__(self, newgrf_dir: Optional[str | os.PathLike]):
         self.newgrf_dir = Path(newgrf_dir) if newgrf_dir else None
-        self._cache: dict[int, Optional[GrfTownNames]] = {}
+        self._town_names: dict[int, Optional[GrfTownNames]] = {}
+        self._houses: dict[int, Optional[GrfHouses]] = {}
 
-    def get(self, grfid: int, filename: str = "") -> Optional[GrfTownNames]:
-        if grfid not in self._cache:
-            self._cache[grfid] = self._load(grfid, filename)
-            if self._cache[grfid] is None:
+    def town_names(self, grfid: int, filename: str = "") -> Optional[GrfTownNames]:
+        if grfid not in self._town_names:
+            found = self._find(grfid, filename, self.MAX_TOWN_NAME_GRF_SIZE)
+            names = parse_grf_town_names(found[1]) if found else None
+            if names is not None:
+                log.info("Town names loaded from %s", found[0])
+            else:
                 log.warning(
                     "Town names come from NewGRF %08x, which was not found%s; "
                     "towns and stations are reported by number",
-                    _swap32(grfid),
-                    f" in {self.newgrf_dir}" if self.newgrf_dir else
-                    " (OTTD_NEWGRF_DIR is not set)")
-        return self._cache[grfid]
+                    _swap32(grfid), self._where())
+            self._town_names[grfid] = names
+        return self._town_names[grfid]
 
-    def _load(self, grfid: int, filename: str) -> Optional[GrfTownNames]:
+    def houses(self, grfid: int, filename: str = "") -> Optional[GrfHouses]:
+        if grfid not in self._houses:
+            found = self._find(grfid, filename)
+            houses = parse_grf_houses(found[1]) if found else None
+            if houses is not None:
+                log.info("%d house definitions loaded from %s", len(houses.houses), found[0])
+            else:
+                log.warning(
+                    "Houses come from NewGRF %08x, which was not found%s; town population "
+                    "and what town houses accept are not reported",
+                    _swap32(grfid), self._where())
+            self._houses[grfid] = houses
+        return self._houses[grfid]
+
+    def _where(self) -> str:
+        return f" in {self.newgrf_dir}" if self.newgrf_dir else " (OTTD_NEWGRF_DIR is not set)"
+
+    def _find(self, grfid: int, filename: str,
+              max_size: Optional[int] = None) -> Optional[tuple[str, bytes]]:
+        """The name and content of the GRF file with this id."""
         if self.newgrf_dir is None or not self.newgrf_dir.is_dir():
             return None
         wanted = filename.replace("\\", "/").lower()
         candidates = list(_iter_grf_files(self.newgrf_dir))
         # The file the savegame names first, everything else as a fallback.
         candidates.sort(key=lambda item: item[0] != wanted)
-        for name, read in candidates:
+        for name, size, read in candidates:
+            if max_size is not None and size > max_size:
+                continue
             try:
                 data = read()
             except OSError:
                 continue
-            if len(data) > self.MAX_GRF_SIZE:
-                continue
-            names = parse_grf_town_names(data)
-            if names is not None and names.grfid == grfid:
-                log.info("Town names loaded from %s", name)
-                return names
+            if _grf_id(data) == grfid:
+                return name, data
         return None
 
 
@@ -456,6 +670,34 @@ _CARGO_NAMES = {
     3: ["Passengers", "Sugar", "Mail", "Toys", "Batteries", "Sweets", "Toffee",
         "Cola", "Candyfloss", "Bubbles", "Plastic", "Fizzy Drinks"],
 }
+
+# The same cargoes by label, which is how NewGRF houses refer to them.
+_CARGO_LABELS = {
+    0: ["PASS", "COAL", "MAIL", "OIL_", "LVST", "GOOD", "GRAI", "WOOD", "IORE", "STEL", "VALU"],
+    1: ["PASS", "COAL", "MAIL", "OIL_", "LVST", "GOOD", "WHEA", "WOOD", "PAPR", "GOLD", "FOOD"],
+    2: ["PASS", "RUBR", "MAIL", "OIL_", "FRUT", "GOOD", "MAIZ", "WOOD", "CORE", "WATR", "DIAM"],
+    3: ["PASS", "SUGR", "MAIL", "TOYS", "BATT", "SWET", "TOFF", "COLA", "CTCD", "BUBL", "PLST", "FZDR"],
+}
+# "Bit numbers" of the default cargoes, the fallback for a GRF without a cargo table.
+_CARGO_BITS = {
+    "PASS": 0, "COAL": 1, "MAIL": 2, "OIL_": 3, "LVST": 4, "GOOD": 5, "GRAI": 6, "WHEA": 6,
+    "MAIZ": 6, "WOOD": 7, "IORE": 8, "STEL": 9, "VALU": 10, "GOLD": 10, "DIAM": 10, "PAPR": 11,
+    "FOOD": 12, "FRUT": 13, "CORE": 14, "WATR": 15, "RUBR": 16, "SUGR": 17, "TOYS": 18,
+    "BATT": 19, "SWET": 20, "TOFF": 21, "COLA": 22, "CTCD": 23, "BUBL": 24, "PLST": 25, "FZDR": 26,
+}
+_LANDSCAPE_TOYLAND = 3
+_INVALID_CARGO = 0xFF
+
+_TILE_HOUSE = re.compile(rb"[\x30-\x3f]")   # tile type 3 in the high nibble (tile_type.h)
+_HOUSE_COMPLETED = 0x80                      # m3 bit 7 (town_map.h)
+#: First savegame version with the house id in m8 instead of m4 and m3.
+_HOUSE_ID_IN_M8 = 348
+
+#: Catchment radius of a bus or lorry stop, the smallest a station can have.
+HOUSE_CATCHMENT_RADIUS = 3
+#: A station accepts a cargo once the tiles it covers add up to this many eighths.
+ACCEPTANCE_THRESHOLD = 8
+HOUSES = "Houses"
 
 # Default industry types (table/build_industry.h); the same ids in every climate.
 _INDUSTRY_NAMES = [
@@ -552,6 +794,22 @@ class Production:
 
 
 @dataclass
+class Acceptance:
+    """Something in a town that takes a cargo: its houses, or its industries of one type."""
+    cargo: str
+    #: ``HOUSES`` or the industry type.
+    acceptor: str
+    #: Eighths of a tile. For houses, what a bus or lorry stop on the best
+    #: spot of the town covers; ``ACCEPTANCE_THRESHOLD`` or more means it
+    #: accepts the cargo. An industry always accepts and counts as that.
+    acceptance: int
+    #: House tiles, or industries, that accept the cargo.
+    count: int
+    delivered_last_month: int = 0
+    delivered_year: int = 0
+
+
+@dataclass
 class Town:
     index: int
     name: str
@@ -559,6 +817,9 @@ class Town:
     cargo: list[Production] = field(default_factory=list)
     #: company -> local authority rating, -1000 to 1000, where one exists.
     ratings: dict[int, int] = field(default_factory=dict)
+    population: int = 0
+    houses: int = 0
+    accepts: list[Acceptance] = field(default_factory=list)
 
 
 @dataclass
@@ -583,30 +844,37 @@ class Snapshot:
     stations: list[Station] = field(default_factory=list)
     finances: list[CompanyFinances] = field(default_factory=list)
     towns_named: bool = True
+    #: House tiles on the map, and whether all of them are of a known kind.
+    houses: int = 0
+    houses_known: bool = True
 
 
-_WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "CITY", "INDY", "STNN", "CAPA",
-                  "VEHS", "ORDL", "GRPS", "PLYR")
+_WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "HIDS", "MAPS", "CITY", "INDY", "STNN",
+                  "CAPA", "VEHS", "ORDL", "GRPS", "PLYR")
+# Tile type, m2 (the town of a house), m3, m4 and m8 (the house id).
+_MAP_CHUNKS = ("MAPT", "MAP2", "M3LO", "M3HI", "MAP8")
 
 
 def parse_snapshot(path: str | os.PathLike,
-                   town_names: Optional[TownNameCache] = None) -> Snapshot:
-    """Read a savegame and extract vehicles, lines, stations and finances."""
+                   newgrfs: Optional[NewGrfCache] = None) -> Snapshot:
+    """Read a savegame and extract vehicles, lines, stations, towns and finances."""
     version, data = read_savegame(path)
-    chunks = read_chunks(data, _WANTED_CHUNKS)
+    chunks = read_chunks(data, _WANTED_CHUNKS, _MAP_CHUNKS)
     del data
     snap = Snapshot(version=version)
+    newgrfs = newgrfs or NewGrfCache(None)
 
     for row in chunks["DATE"].values():
         snap.game_days = row.get("date", 0)
         snap.paused = bool(row.get("pause_mode", 0))
 
     cargo_names = _cargo_names(chunks)
-    towns = _town_names(chunks, town_names or TownNameCache(None), snap)
+    towns = _town_names(chunks, newgrfs, snap)
     stations = _station_names(chunks, towns)
     packets = {i: row.get("count", 0) for i, row in chunks["CAPA"].items()}
 
     _read_towns(chunks, towns, cargo_names, snap)
+    _read_houses(chunks, newgrfs, snap)
     _read_industries(chunks, towns, cargo_names, snap)
     _read_stations(chunks, stations, packets, cargo_names, snap)
     _read_vehicles(chunks, stations, packets, cargo_names, snap)
@@ -614,10 +882,22 @@ def parse_snapshot(path: str | os.PathLike,
     return snap
 
 
-def _cargo_names(chunks: dict) -> Callable[[int], str]:
-    landscape = 0
+def _landscape(chunks: dict) -> int:
     for row in chunks["PATS"].values():
-        landscape = row.get("game_creation.landscape", 0)
+        return row.get("game_creation.landscape", 0)
+    return 0
+
+
+def _history(slot: dict, key: str) -> tuple[int, int]:
+    """``(last month, last twelve months)`` of one counter of a cargo slot."""
+    history = slot.get("history", ())
+    if len(history) <= _LAST_MONTH:
+        return 0, 0
+    return history[_LAST_MONTH].get(key, 0), sum(h.get(key, 0) for h in history[_LAST_YEAR])
+
+
+def _cargo_names(chunks: dict) -> Callable[[int], str]:
+    landscape = _landscape(chunks)
     # An industry set redefines the cargo table; default names would be wrong.
     names = [] if chunks["IIDS"] else _CARGO_NAMES.get(landscape, [])
 
@@ -626,7 +906,7 @@ def _cargo_names(chunks: dict) -> Callable[[int], str]:
     return lookup
 
 
-def _town_names(chunks: dict, cache: TownNameCache, snap: Snapshot) -> dict[int, str]:
+def _town_names(chunks: dict, cache: NewGrfCache, snap: Snapshot) -> dict[int, str]:
     grf_files = {row.get("ident.grfid"): row.get("filename", "")
                  for row in chunks["NGRF"].values()}
     towns = {}
@@ -634,7 +914,7 @@ def _town_names(chunks: dict, cache: TownNameCache, snap: Snapshot) -> dict[int,
         name = row.get("name", "")
         grfid = row.get("townnamegrfid", 0)
         if not name and grfid:
-            generator = cache.get(grfid, grf_files.get(grfid, ""))
+            generator = cache.town_names(grfid, grf_files.get(grfid, ""))
             if generator is not None:
                 name = generator.generate(row.get("townnametype", 0),
                                           row.get("townnameparts", 0))
@@ -678,21 +958,179 @@ def _read_towns(chunks, names, cargo_name, snap: Snapshot) -> None:
         snap.towns.append(town)
 
 
+def _house_cargo_names(chunks: dict) -> Callable[[object], Optional[str]]:
+    """Turn the cargo of a :class:`HouseSpec` slot into the name the game's
+    cargo of that kind is reported under, or ``None`` if it has no such cargo."""
+    landscape = _landscape(chunks)
+    toyland = landscape == _LANDSCAPE_TOYLAND
+    placeholders = {_GOODS_OR_SWEETS: "SWET" if toyland else "GOOD",
+                    _FOOD_OR_FIZZY: "FZDR" if toyland else "FOOD"}
+    labels = _CARGO_LABELS.get(landscape, [])
+    names = _CARGO_NAMES.get(landscape, [])
+    by_label = dict(zip(labels, names))
+    by_bit = {_CARGO_BITS[label]: name for label, name in by_label.items()}
+    custom = bool(chunks["IIDS"])   # an industry NewGRF brings its own cargo table
+
+    def lookup(cargo) -> Optional[str]:
+        if isinstance(cargo, tuple):
+            kind, number = cargo
+            if custom:
+                return None
+            if kind == "bit":
+                return by_bit.get(number)
+            return names[number] if number < len(names) else None
+        label = placeholders.get(cargo, cargo)
+        if label is None:
+            return None
+        # With a custom cargo table the label is all there is to go by.
+        return label if custom else by_label.get(label)
+    return lookup
+
+
+def _house_specs(chunks: dict, cache: NewGrfCache,
+                 snap: Snapshot) -> Callable[[int], Optional[HouseSpec]]:
+    """Map the house id of a tile to its spec."""
+    grf_files = {row.get("ident.grfid"): row.get("filename", "")
+                 for row in chunks["NGRF"].values()}
+    mapping = chunks["HIDS"]   # house id -> the GRF and its own id for that house
+    overrides: dict[int, HouseSpec] = {}
+    for grfid in sorted({row.get("grfid", 0) for row in mapping.values()} & set(grf_files)):
+        grf = cache.houses(grfid, grf_files[grfid])
+        if grf is not None:
+            for original, local in grf.overrides.items():
+                if local in grf.houses:
+                    overrides[original] = grf.houses[local]
+
+    def lookup(house_id: int) -> Optional[HouseSpec]:
+        if house_id < NEW_HOUSE_OFFSET:
+            return overrides.get(house_id, ORIGINAL_HOUSES[house_id])
+        row = mapping.get(house_id)
+        if row is None:
+            return None
+        grfid = row.get("grfid", 0)
+        grf = cache.houses(grfid, grf_files[grfid]) if grfid in grf_files else None
+        return grf.houses.get(row.get("entity_id", -1)) if grf is not None else None
+    return lookup
+
+
+def _best_spot(tiles: dict[int, int], size_x: int, radius: int) -> int:
+    """The largest sum a square of ``2 * radius + 1`` tiles a side can cover."""
+    reach = range(-radius, radius + 1)
+    rows: dict[tuple[int, int], int] = {}
+    for tile, amount in tiles.items():
+        y, x = divmod(tile, size_x)
+        for dx in reach:
+            key = (y, x + dx)
+            rows[key] = rows.get(key, 0) + amount
+    squares: dict[tuple[int, int], int] = {}
+    for (y, x), amount in rows.items():
+        for dy in reach:
+            key = (y + dy, x)
+            squares[key] = squares.get(key, 0) + amount
+    return max(squares.values(), default=0)
+
+
+def _read_houses(chunks, cache: NewGrfCache, snap: Snapshot) -> None:
+    """Walk the house tiles of the map: population and cargo acceptance per town."""
+    size_x = size_y = 0
+    for row in chunks["MAPS"].values():
+        size_x, size_y = row.get("dim_x", 0), row.get("dim_y", 0)
+    size = size_x * size_y
+    types, m2, m3 = chunks["MAPT"], chunks["MAP2"], chunks["M3LO"]
+    in_m8 = snap.version >= _HOUSE_ID_IN_M8
+    ids = chunks["MAP8"] if in_m8 else chunks["M3HI"]
+    if (not size or len(types) != size or len(m2) != 2 * size or len(m3) != size
+            or len(ids) != (2 * size if in_m8 else size)):
+        log.debug("No usable map in this savegame; town population and acceptance are skipped")
+        return
+
+    towns = {town.index: town for town in snap.towns}
+    spec_of = _house_specs(chunks, cache, snap)
+    cargo_name = _house_cargo_names(chunks)
+    resolved: dict[int, Optional[tuple[int, list]]] = {}
+    accepting: dict[int, dict[str, dict[int, int]]] = {}
+
+    for match in _TILE_HOUSE.finditer(types):
+        tile = match.start()
+        town = towns.get(m2[2 * tile] << 8 | m2[2 * tile + 1])
+        if town is None:
+            continue
+        if in_m8:
+            house_id = (ids[2 * tile] << 8 | ids[2 * tile + 1]) & 0xFFF
+        else:
+            house_id = ids[tile] | (m3[tile] >> 6 & 1) << 8
+        if house_id not in resolved:
+            spec = spec_of(house_id)
+            if spec is None:
+                snap.houses_known = False
+                resolved[house_id] = None
+            else:
+                named = [(cargo_name(cargo), amount) for cargo, amount in spec.accepts if amount]
+                resolved[house_id] = (spec.population, [a for a in named if a[0] is not None])
+        snap.houses += 1
+        town.houses += 1
+        entry = resolved[house_id]
+        if entry is None:
+            continue
+        population, accepts = entry
+        if m3[tile] & _HOUSE_COMPLETED:
+            town.population += population
+        for cargo, amount in accepts:
+            tiles = accepting.setdefault(town.index, {}).setdefault(cargo, {})
+            tiles[tile] = tiles.get(tile, 0) + amount
+
+    if not snap.houses_known:
+        # The house it stands in for would be a guess, and a wrong "accepts goods"
+        # is worse than none. Industries are still reported.
+        for town in snap.towns:
+            town.population = 0
+        return
+
+    for index, row in chunks["CITY"].items():
+        delivered = {}
+        for slot in row.get("accepted", ()):
+            delivered[cargo_name(("slot", slot.get("cargo", _INVALID_CARGO)))] = _history(slot, "accepted")
+        town = towns[index]
+        for cargo, tiles in sorted(accepting.get(index, {}).items()):
+            last_month, year = delivered.get(cargo, (0, 0))
+            town.accepts.append(Acceptance(
+                cargo=cargo, acceptor=HOUSES,
+                acceptance=_best_spot(tiles, size_x, HOUSE_CATCHMENT_RADIUS),
+                count=len(tiles), delivered_last_month=last_month, delivered_year=year))
+
+
 def _read_industries(chunks, towns, cargo_name, snap: Snapshot) -> None:
     custom_types = bool(chunks["IIDS"])   # an industry NewGRF redefines the types
+    by_index = {town.index: town for town in snap.towns}
+    accepting: dict[tuple[int, str, str], Acceptance] = {}
     for index, row in chunks["INDY"].items():
         kind = row.get("type", 0xFF)
         if custom_types or kind >= len(_INDUSTRY_NAMES):
             type_name = f"Industry type {kind}"
         else:
             type_name = _INDUSTRY_NAMES[kind]
-        town = towns.get(row.get("town", 0) - 1, "")
+        town_index = row.get("town", 0) - 1
+        town = towns.get(town_index, "")
         snap.industries.append(Industry(
             index=index,
             name=f"{town} {type_name}".strip(),
             type=type_name,
             cargo=_production(row.get("produced", ()), cargo_name),
         ))
+        for slot in row.get("accepted", ()):
+            cargo = slot.get("cargo", _INVALID_CARGO)
+            if cargo == _INVALID_CARGO:
+                continue
+            entry = accepting.setdefault((town_index, type_name, cargo_name(cargo)), Acceptance(
+                cargo=cargo_name(cargo), acceptor=type_name,
+                acceptance=ACCEPTANCE_THRESHOLD, count=0))
+            last_month, year = _history(slot, "accepted")
+            entry.count += 1
+            entry.delivered_last_month += last_month
+            entry.delivered_year += year
+    for (town_index, _, _), entry in sorted(accepting.items()):
+        if town_index in by_index:
+            by_index[town_index].accepts.append(entry)
 
 
 def _station_names(chunks: dict, towns: dict[int, str]) -> dict[int, str]:
@@ -967,6 +1405,17 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
         for company, rating in town.ratings.items():
             out.append(f"openttd_town_rating,{company_tags(company)},town={_tag(town.name)},"
                        f"town_id={town.index} rating={rating}i{suffix}")
+        if town.houses and snap.houses_known:
+            out.append(f"openttd_town,{tags} population={town.population}i,"
+                       f"houses={town.houses}i,is_city={int(town.is_city)}i{suffix}")
+        for a in town.accepts:
+            kind = "houses" if a.acceptor == HOUSES else "industry"
+            out.append(
+                f"openttd_town_acceptance,{tags},cargo={_tag(a.cargo)},kind={kind},"
+                f"acceptor={_tag(a.acceptor)} "
+                f"acceptance={a.acceptance}i,count={a.count}i,"
+                f"delivered_last_month={a.delivered_last_month}i,"
+                f"delivered_year={a.delivered_year}i,population={town.population}i{suffix}")
 
     for industry in snap.industries:
         for p in industry.cargo:
@@ -982,7 +1431,8 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
         f"vehicles={len(snap.vehicles)}i,lines={len(snap.lines)}i,"
         f"stations={len(snap.stations)}i,towns={len(snap.towns)}i,"
         f"industries={len(snap.industries)}i,"
-        f"towns_named={int(snap.towns_named)}i{suffix}")
+        f"towns_named={int(snap.towns_named)}i,"
+        f"houses={snap.houses}i,houses_known={int(snap.houses_known)}i{suffix}")
     return out
 
 
@@ -1023,7 +1473,7 @@ class SaveWatcher(threading.Thread):
         self.save_dir = Path(save_dir)
         self.write = write
         self.game_tag = game_tag
-        self.town_names = TownNameCache(newgrf_dir)
+        self.newgrfs = NewGrfCache(newgrf_dir)
         self.company_names = company_names or dict
         self.timestamp = timestamp
         self.poll_interval = poll_interval
@@ -1060,7 +1510,7 @@ class SaveWatcher(threading.Thread):
 
         started = time.monotonic()
         try:
-            snap = parse_snapshot(path, self.town_names)
+            snap = parse_snapshot(path, self.newgrfs)
         except SaveError as exc:
             log.warning("Skipping %s: %s", path.name, exc)
             self._seen = key

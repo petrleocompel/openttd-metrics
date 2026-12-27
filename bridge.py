@@ -27,8 +27,8 @@ Configuration (environment variables):
                        station, town, industry and
                        expense metrics
     OTTD_NEWGRF_DIR    The server's NewGRF directory;    (default: unset)
-                       only needed when town names come
-                       from a NewGRF
+                       only needed when town names or
+                       houses come from a NewGRF
     SAVE_POLL_INTERVAL Seconds between checks for a new  (default: 15)
                        savegame
 
@@ -63,7 +63,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.3.0"
+__version__ = "2.4.0"
 
 
 # ---------------------------------------------------------------------------

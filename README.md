@@ -59,6 +59,8 @@ Grafana is then available on port 3000 with the dashboards from
   or none of it carried away.
 - **OpenTTD Cargo**: production, carried share, waiting cargo, fleet capacity and
   deliveries per cargo type.
+- **OpenTTD Acceptance**: which town accepts which cargo, through its houses or one of
+  its industries, with filters for cargo, population and town name.
 - **OpenTTD Company**: how a company develops from quarter to quarter.
 - **OpenTTD Server**: game clock and speed, who is online, play time, savegame size.
 - **OpenTTD Metrics**: a longer, scrolling dashboard that also has the industry panel
@@ -126,7 +128,7 @@ All settings are environment variables.
 | `OTTD_APP_NAME` | `Metrics Bridge` | Name shown in the server's admin list. |
 | `METRICS_INTERVAL` | `15` | Seconds between polls of company metrics. `0` disables polling and forwards GameScript messages only. |
 | `OTTD_SAVE_DIR` | | Directory the server writes its savegames to. Enables the [savegame metrics](#savegame-metrics). |
-| `OTTD_NEWGRF_DIR` | | The server's NewGRF directory. Only needed when the game uses a town name NewGRF. |
+| `OTTD_NEWGRF_DIR` | | The server's NewGRF directory. Only needed when the game uses a town name or house NewGRF. |
 | `SAVE_POLL_INTERVAL` | `15` | Seconds between checks for a new savegame. |
 | `GAME_TAG` | `default` | Value of the `game` tag on every point. Use one per server. |
 | `RECONNECT_DELAY` | `10` | Seconds to wait before reconnecting. |
@@ -158,7 +160,7 @@ services:
     image: ghcr.io/petrleocompel/openttd-metrics:latest
     environment:
       OTTD_SAVE_DIR: /openttd/save
-      OTTD_NEWGRF_DIR: /openttd/newgrf   # only for town name NewGRFs
+      OTTD_NEWGRF_DIR: /openttd/newgrf   # only for town name and house NewGRFs
     volumes:
       - /path/to/openttd/save:/openttd/save:ro
       - /path/to/openttd/newgrf:/openttd/newgrf:ro
@@ -189,8 +191,21 @@ name tables live inside the game, are reported as `Town #12`, and so are their
 stations. Cargo and industry types are named for the four default climates; with an
 industry NewGRF they are reported as `Cargo 3` and `Industry type 7`.
 
+**What a town accepts** is not stored anywhere: the game adds it up from the tiles around
+a station. The bridge does the same. It walks the house tiles of the map, looks up what
+each house accepts, and reports per town and cargo what a bus or lorry stop (the
+smallest catchment there is) would collect on the best spot of the town. From 8/8 a
+station accepts the cargo. The same walk gives the population of every town. Houses of a
+house NewGRF are read from that NewGRF (hence `OTTD_NEWGRF_DIR`, again): its properties
+are used, so a set that decides acceptance in a callback or by its parameters can be
+off. Without the NewGRF file, population and house acceptance are left out rather than
+guessed. Industries are simpler: an industry lists the cargo it takes, and is counted
+for the town it belongs to.
+
 Tested with OpenTTD 16.0. Savegames of OpenTTD 12 and later use the same self-describing
-format and are read as far as their fields match.
+format and are read as far as their fields match: industry acceptance needs OpenTTD 14,
+and the amounts delivered to towns and industries exist only in recent versions; older
+savegames report zero.
 
 ## Metrics
 
@@ -308,10 +323,26 @@ These are not tagged with a company: "transported" counts what any company carri
 rating of the company on the game's scale from -1000 to 1000. Only towns that have
 rated the company are reported; at -200 or below the authority refuses new stations.
 
+`openttd_town`, tagged with `town` and `town_id`: `population`, `houses` (house tiles)
+and `is_city`.
+
+`openttd_town_acceptance`, tagged with `town`, `town_id`, `cargo`, `kind` (`houses` or
+`industry`) and `acceptor` (`Houses`, or the industry type such as `Power Station`). One
+point for every cargo the houses of a town accept at all, and for every cargo an
+industry type of the town takes:
+
+| Field | Description |
+| --- | --- |
+| `acceptance` | Eighths of a tile. For houses, what a bus or lorry stop on the best spot of the town collects; a station accepts the cargo from `8`. For industries always `8`. |
+| `count` | House tiles that accept the cargo, or industries of that type in the town. |
+| `delivered_last_month`, `delivered_year` | Units delivered there in the last finished month and the last twelve, by all companies. For houses this is what the town's stations took that did not go to an industry. |
+| `population` | Population of the town, repeated here so that a query can filter on it. |
+
 `openttd_savegame`, one point per savegame read: `save_version`, `game_date`, `paused`,
 `file_size` (bytes), `parse_ms` (time the bridge took to read it), the number of
-`vehicles`, `lines`, `stations`, `towns` and `industries`, and `towns_named` (`0` if
-some town names could not be rebuilt).
+`vehicles`, `lines`, `stations`, `towns`, `industries` and `houses` (house tiles),
+`towns_named` (`0` if some town names could not be rebuilt) and `houses_known` (`0` if
+some houses come from a NewGRF that was not found).
 
 Stations that belong to no company, such as oil rigs, are reported under the company
 name `Neutral`.
@@ -359,6 +390,7 @@ on OpenTTD 16.
 | `Cannot list ...` or `Cannot read ...: Permission denied` | The container user cannot read the savegames; see [Savegame metrics](#savegame-metrics) for permissions and SELinux. |
 | `Skipping ...: cannot decompress` | The save was read while the game was still writing it. The next save is picked up normally. |
 | `Town names come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then towns and stations are numbered. |
+| `Houses come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then town population and what houses accept are not reported; industries still are. |
 
 OpenTTD closes the admin connection without an error message when a login is rejected,
 so the bridge infers the reason from the point at which the connection was dropped.
@@ -379,9 +411,10 @@ connection drops or the server stays silent for too long, the bridge reconnects.
 
 The savegame reader ([`savegame.py`](savegame.py)) runs in its own thread. Since OpenTTD
 12 a savegame describes its own layout: every table chunk starts with a header that
-names each field and its type. The reader decompresses the file, skips the map, and
-decodes only the tables it needs (vehicles, order lists, groups, stations, cargo
-packets, towns, industries and companies), which takes a fraction of a second.
+names each field and its type. The reader decompresses the file and decodes only the
+tables it needs (vehicles, order lists, groups, stations, cargo packets, towns,
+industries and companies). Of the map it reads four of the ten byte arrays, and in them
+only the house tiles. All of it takes a fraction of a second.
 
 ## Development
 
