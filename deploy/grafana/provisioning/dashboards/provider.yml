@@ -1,11 +1,41 @@
 apiVersion: 1
 
+# One Grafana folder per set of dashboards. Each folder has a fixed UID, so it
+# can be renamed or moved into another folder in Grafana and still receives its
+# dashboards. To use fewer sets, remove their providers.
 providers:
-  - name: OpenTTD
+  - name: OpenTTD multi company
     type: file
+    folder: Multi company
+    folderUid: openttd-multi-company
     disableDeletion: false
     updateIntervalSeconds: 30
     options:
-      path: /etc/grafana/dashboards
-      # grafana-dashboards/single-company/ becomes the folder "single-company"
-      foldersFromFilesStructure: true
+      path: /etc/grafana/dashboards/multi-company
+
+  - name: OpenTTD single company
+    type: file
+    folder: Single company
+    folderUid: openttd-single-company
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards/single-company
+
+  - name: OpenTTD multi company CZ
+    type: file
+    folder: Multi company CZ
+    folderUid: openttd-multi-company-cz
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards/multi-company-cz
+
+  - name: OpenTTD single company CZ
+    type: file
+    folder: Single company CZ
+    folderUid: openttd-single-company-cz
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards/single-company-cz

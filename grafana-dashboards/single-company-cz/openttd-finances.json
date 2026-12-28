@@ -1,10 +1,10 @@
 {
-  "uid": "openttd-finances",
-  "title": "OpenTTD Finances",
+  "uid": "openttd-finances-single-cs",
+  "title": "OpenTTD Finance",
   "tags": [
-    "openttd"
+    "openttd-single-company-cs"
   ],
-  "description": "The yearly finance window of the selected companies: revenue and running costs per transport type, and what the rest was spent on. Needs the savegame reader (OTTD_SAVE_DIR).",
+  "description": "Roční finanční okno: příjmy a provozní náklady podle druhu dopravy a za co se utratil zbytek. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
@@ -32,7 +32,7 @@
       "type": "dashboards",
       "title": "OpenTTD",
       "tags": [
-        "openttd"
+        "openttd-single-company-cs"
       ],
       "asDropdown": false,
       "includeVars": true,
@@ -45,7 +45,7 @@
     "list": [
       {
         "name": "datasource",
-        "label": "Data source",
+        "label": "Zdroj dat",
         "type": "datasource",
         "query": "influxdb",
         "current": {},
@@ -57,48 +57,21 @@
       },
       {
         "name": "game",
-        "label": "Game",
+        "label": "Hra",
         "type": "query",
         "datasource": {
           "type": "influxdb",
           "uid": "${datasource}"
         },
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "current": {},
         "hide": 0,
         "includeAll": false,
         "multi": false,
         "options": [],
         "refresh": 2,
-        "sort": 1
-      },
-      {
-        "name": "company",
-        "label": "Company",
-        "type": "query",
-        "datasource": {
-          "type": "influxdb",
-          "uid": "${datasource}"
-        },
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
-        "current": {
-          "selected": true,
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
-        },
-        "hide": 0,
-        "includeAll": true,
-        "multi": true,
-        "options": [],
-        "refresh": 2,
         "sort": 1,
-        "allValue": ".*"
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "current": {}
       }
     ]
   },
@@ -106,8 +79,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Revenue",
-      "description": "Income from delivered cargo in the last finished game year.",
+      "title": "Příjmy",
+      "description": "Příjmy z doručeného nákladu v posledním dokončeném herním roce.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -125,7 +98,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category =~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n  |> map(fn: (r) => ({_value: -r._value}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category =~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n  |> map(fn: (r) => ({_value: -r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -166,8 +139,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Running costs",
-      "description": "Vehicle running costs in the last finished game year.",
+      "title": "Provozní náklady",
+      "description": "Provozní náklady vozidel v posledním dokončeném herním roce.",
       "gridPos": {
         "x": 3,
         "y": 0,
@@ -185,7 +158,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category =~ /_running$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category =~ /_running$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -226,8 +199,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Property upkeep",
-      "description": "Station and infrastructure maintenance in the last finished game year.",
+      "title": "Údržba majetku",
+      "description": "Údržba stanic a infrastruktury v posledním dokončeném herním roce.",
       "gridPos": {
         "x": 6,
         "y": 0,
@@ -245,7 +218,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category == \"property\")\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category == \"property\")\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -286,8 +259,8 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Operating profit",
-      "description": "Revenue minus running costs and property upkeep, last finished game year.",
+      "title": "Provozní zisk",
+      "description": "Příjmy minus provozní náklady a údržba majetku, poslední dokončený herní rok.",
       "gridPos": {
         "x": 9,
         "y": 0,
@@ -305,7 +278,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category =~ /_revenue$|_running$|^property$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n  |> map(fn: (r) => ({_value: -r._value}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category =~ /_revenue$|_running$|^property$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n  |> map(fn: (r) => ({_value: -r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -350,8 +323,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Operating margin",
-      "description": "Operating profit as a share of revenue.",
+      "title": "Provozní marže",
+      "description": "Provozní zisk jako podíl z příjmů.",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -369,7 +342,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category =~ /_revenue$|_running$|^property$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> reduce(\n      identity: {revenue: 0, costs: 0},\n      fn: (r, accumulator) => ({\n          revenue: if r.category =~ /_revenue$/ then accumulator.revenue - r._value else accumulator.revenue,\n          costs: if r.category =~ /_revenue$/ then accumulator.costs else accumulator.costs + r._value,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.revenue > 0 then float(v: r.revenue - r.costs) / float(v: r.revenue) else 0.0}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category =~ /_revenue$|_running$|^property$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> reduce(\n      identity: {revenue: 0, costs: 0},\n      fn: (r, accumulator) => ({\n          revenue: if r.category =~ /_revenue$/ then accumulator.revenue - r._value else accumulator.revenue,\n          costs: if r.category =~ /_revenue$/ then accumulator.costs else accumulator.costs + r._value,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.revenue > 0 then float(v: r.revenue - r.costs) / float(v: r.revenue) else 0.0}))\n"
         }
       ],
       "fieldConfig": {
@@ -419,8 +392,8 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Invested",
-      "description": "Construction and new vehicles bought in the last finished game year.",
+      "title": "Investováno",
+      "description": "Výstavba a nová vozidla koupená v posledním dokončeném herním roce.",
       "gridPos": {
         "x": 15,
         "y": 0,
@@ -438,7 +411,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and (r.category == \"construction\" or r.category == \"new_vehicles\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and (r.category == \"construction\" or r.category == \"new_vehicles\"))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -479,8 +452,8 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Loan interest",
-      "description": "Interest paid in the last finished game year.",
+      "title": "Úroky z půjčky",
+      "description": "Úroky zaplacené v posledním dokončeném herním roce.",
       "gridPos": {
         "x": 18,
         "y": 0,
@@ -498,7 +471,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category == \"loan_interest\")\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category == \"loan_interest\")\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -539,8 +512,8 @@
     {
       "id": 8,
       "type": "stat",
-      "title": "Snapshot age",
-      "description": "Age of the savegame this dashboard shows. The bridge reads every autosave the server writes (every 10 minutes by default); the server does not save while it is paused.",
+      "title": "Stáří snímku",
+      "description": "Stáří uložené hry, kterou tento dashboard zobrazuje. Bridge čte každé automatické uložení serveru (ve výchozím nastavení každých 10 minut); pozastavený server neukládá.",
       "gridPos": {
         "x": 21,
         "y": 0,
@@ -587,7 +560,7 @@
             ]
           },
           "decimals": 0,
-          "noValue": "No snapshot"
+          "noValue": "Žádný snímek"
         },
         "overrides": []
       },
@@ -609,8 +582,8 @@
     {
       "id": 9,
       "type": "barchart",
-      "title": "Revenue and running costs last year",
-      "description": "What each transport type earned and what its vehicles cost to run in the last finished game year. A type whose costs reach its revenue does not pay for itself.",
+      "title": "Loňské příjmy a provozní náklady",
+      "description": "Kolik každý druh dopravy vydělal a kolik stál provoz jeho vozidel v posledním dokončeném herním roce. Druh, jehož náklady dosahují příjmů, se nezaplatí.",
       "gridPos": {
         "x": 0,
         "y": 3,
@@ -628,7 +601,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\nimport \"strings\"\n\ntypes = [\"train\": \"Trains\", \"road\": \"Road vehicles\", \"aircraft\": \"Aircraft\", \"ship\": \"Ships\"]\ntransport = (v) => dict.get(dict: types, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category =~ /_(revenue|running)$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({\n      transport: transport(v: strings.split(v: r.category, t: \"_\")[0]),\n      kind: if r.category =~ /_revenue$/ then \"Revenue\" else \"Running costs\",\n      _value: if r.category =~ /_revenue$/ then -r._value else r._value,\n  }))\n  |> group(columns: [\"transport\", \"kind\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"transport\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n"
+          "query": "import \"dict\"\nimport \"strings\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category =~ /_(revenue|running)$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({\n      transport: transport(v: strings.split(v: r.category, t: \"_\")[0]),\n      kind: if r.category =~ /_revenue$/ then \"Příjmy\" else \"Provozní náklady\",\n      _value: if r.category =~ /_revenue$/ then -r._value else r._value,\n  }))\n  |> group(columns: [\"transport\", \"kind\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"transport\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n"
         }
       ],
       "fieldConfig": {
@@ -663,7 +636,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Revenue"
+              "options": "Příjmy"
             },
             "properties": [
               {
@@ -678,7 +651,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Running costs"
+              "options": "Provozní náklady"
             },
             "properties": [
               {
@@ -717,8 +690,8 @@
     {
       "id": 10,
       "type": "barchart",
-      "title": "Spending last year",
-      "description": "Where the money went in the last finished game year, largest first.",
+      "title": "Loňské výdaje",
+      "description": "Kam šly peníze v posledním dokončeném herním roce, od největší položky.",
       "gridPos": {
         "x": 8,
         "y": 3,
@@ -736,7 +709,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\nnames = [\"construction\": \"Construction\", \"new_vehicles\": \"New vehicles\", \"train_running\": \"Running trains\",\n    \"road_running\": \"Running road vehicles\", \"aircraft_running\": \"Running aircraft\", \"ship_running\": \"Running ships\",\n    \"property\": \"Property upkeep\", \"loan_interest\": \"Loan interest\", \"other\": \"Other\"]\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category !~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> group(columns: [\"category\"])\n  |> sum()\n  |> group()\n  |> filter(fn: (r) => r._value != 0)\n  |> sort(columns: [\"_value\"], desc: true)\n  |> map(fn: (r) => ({category: dict.get(dict: names, key: r.category, default: r.category), \"Spent\": r._value}))\n"
+          "query": "import \"dict\"\n\nnames = [\"construction\": \"Výstavba\", \"new_vehicles\": \"Nová vozidla\", \"train_running\": \"Provoz vlaků\", \"road_running\": \"Provoz silničních vozidel\", \"aircraft_running\": \"Provoz letadel\", \"ship_running\": \"Provoz lodí\", \"property\": \"Údržba majetku\", \"loan_interest\": \"Úroky z půjčky\", \"other\": \"Ostatní\"]\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category !~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> group(columns: [\"category\"])\n  |> sum()\n  |> group()\n  |> filter(fn: (r) => r._value != 0)\n  |> sort(columns: [\"_value\"], desc: true)\n  |> map(fn: (r) => ({category: dict.get(dict: names, key: r.category, default: r.category), \"Utraceno\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -793,8 +766,8 @@
     {
       "id": 11,
       "type": "barchart",
-      "title": "Cargo delivered last quarter",
-      "description": "Units of each cargo delivered in the last finished quarter.",
+      "title": "Náklad doručený za minulé čtvrtletí",
+      "description": "Jednotky každého nákladu doručené v posledním dokončeném čtvrtletí.",
       "gridPos": {
         "x": 16,
         "y": 3,
@@ -812,7 +785,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_cargo\" and r.game == \"${game}\" and (r._field == \"delivered_last_quarter\") and r.company_name =~ /^(${company:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> group(columns: [\"cargo\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_value\"], desc: true)\n  |> map(fn: (r) => ({cargo: r.cargo, \"Delivered\": r._value}))\n"
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_cargo\" and r.game == \"${game}\" and (r._field == \"delivered_last_quarter\"))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> group(columns: [\"cargo\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_value\"], desc: true)\n  |> map(fn: (r) => ({cargo: r.cargo, \"Doručeno\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -870,8 +843,8 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Revenue per year by transport type",
-      "description": "Revenue of the last finished game year at each snapshot, stacked by transport type.",
+      "title": "Roční příjmy podle druhu dopravy",
+      "description": "Příjmy za poslední dokončený herní rok v každém snímku, skládané podle druhu dopravy.",
       "gridPos": {
         "x": 0,
         "y": 13,
@@ -889,7 +862,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\nimport \"strings\"\n\ntypes = [\"train\": \"Trains\", \"road\": \"Road vehicles\", \"aircraft\": \"Aircraft\", \"ship\": \"Ships\"]\ntransport = (v) => dict.get(dict: types, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category =~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: strings.split(v: r.category, t: \"_\")[0]), _value: -r._value}))\n  |> group(columns: [\"_time\", \"transport\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\nimport \"strings\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category =~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: strings.split(v: r.category, t: \"_\")[0]), _value: -r._value}))\n  |> group(columns: [\"_time\", \"transport\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -919,7 +892,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Trains"
+              "options": "Vlaky"
             },
             "properties": [
               {
@@ -934,7 +907,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Road vehicles"
+              "options": "Silniční vozidla"
             },
             "properties": [
               {
@@ -949,7 +922,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Aircraft"
+              "options": "Letadla"
             },
             "properties": [
               {
@@ -964,7 +937,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Ships"
+              "options": "Lodě"
             },
             "properties": [
               {
@@ -994,8 +967,8 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Profit per year by transport type",
-      "description": "Revenue minus running costs of the last finished game year, per transport type. Below zero the type costs more to run than it earns.",
+      "title": "Roční zisk podle druhu dopravy",
+      "description": "Příjmy minus provozní náklady za poslední dokončený herní rok podle druhu dopravy. Pod nulou stojí provoz víc, než kolik druh vydělá.",
       "gridPos": {
         "x": 8,
         "y": 13,
@@ -1013,7 +986,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\nimport \"strings\"\n\ntypes = [\"train\": \"Trains\", \"road\": \"Road vehicles\", \"aircraft\": \"Aircraft\", \"ship\": \"Ships\"]\ntransport = (v) => dict.get(dict: types, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category =~ /_(revenue|running)$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: strings.split(v: r.category, t: \"_\")[0]), _value: -r._value}))\n  |> group(columns: [\"_time\", \"transport\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\nimport \"strings\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category =~ /_(revenue|running)$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: strings.split(v: r.category, t: \"_\")[0]), _value: -r._value}))\n  |> group(columns: [\"_time\", \"transport\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1042,7 +1015,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Trains"
+              "options": "Vlaky"
             },
             "properties": [
               {
@@ -1057,7 +1030,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Road vehicles"
+              "options": "Silniční vozidla"
             },
             "properties": [
               {
@@ -1072,7 +1045,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Aircraft"
+              "options": "Letadla"
             },
             "properties": [
               {
@@ -1087,7 +1060,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Ships"
+              "options": "Lodě"
             },
             "properties": [
               {
@@ -1117,8 +1090,8 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Spending per year",
-      "description": "Spending of the last finished game year at each snapshot, stacked by category.",
+      "title": "Roční výdaje",
+      "description": "Výdaje za poslední dokončený herní rok v každém snímku, skládané podle kategorie.",
       "gridPos": {
         "x": 16,
         "y": 13,
@@ -1136,7 +1109,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\nnames = [\"construction\": \"Construction\", \"new_vehicles\": \"New vehicles\", \"train_running\": \"Running trains\",\n    \"road_running\": \"Running road vehicles\", \"aircraft_running\": \"Running aircraft\", \"ship_running\": \"Running ships\",\n    \"property\": \"Property upkeep\", \"loan_interest\": \"Loan interest\", \"other\": \"Other\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.company_name =~ /^(${company:regex})$/ and r.category !~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, category: dict.get(dict: names, key: r.category, default: r.category), _value: r._value}))\n  |> group(columns: [\"_time\", \"category\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"category\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\nnames = [\"construction\": \"Výstavba\", \"new_vehicles\": \"Nová vozidla\", \"train_running\": \"Provoz vlaků\", \"road_running\": \"Provoz silničních vozidel\", \"aircraft_running\": \"Provoz letadel\", \"ship_running\": \"Provoz lodí\", \"property\": \"Údržba majetku\", \"loan_interest\": \"Úroky z půjčky\", \"other\": \"Ostatní\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_expenses\" and r.game == \"${game}\" and (r._field == \"last_year\") and r.category !~ /_revenue$/)\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, category: dict.get(dict: names, key: r.category, default: r.category), _value: r._value}))\n  |> group(columns: [\"_time\", \"category\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"category\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {

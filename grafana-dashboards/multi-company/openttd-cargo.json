@@ -63,15 +63,15 @@
           "type": "influxdb",
           "uid": "${datasource}"
         },
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "current": {},
         "hide": 0,
         "includeAll": false,
         "multi": false,
         "options": [],
         "refresh": 2,
-        "sort": 1
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "current": {}
       },
       {
         "name": "company",
@@ -81,6 +81,12 @@
           "type": "influxdb",
           "uid": "${datasource}"
         },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
         "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
         "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
         "current": {
@@ -92,12 +98,6 @@
             "$__all"
           ]
         },
-        "hide": 0,
-        "includeAll": true,
-        "multi": true,
-        "options": [],
-        "refresh": 2,
-        "sort": 1,
         "allValue": ".*"
       }
     ]

@@ -1,0 +1,1356 @@
+{
+  "uid": "openttd-opportunities-cs",
+  "title": "OpenTTD Příležitosti",
+  "tags": [
+    "openttd-cs"
+  ],
+  "description": "Kde stavět příště: města a průmysl, které hodně produkují a málo nebo nic se z nich neodváží. Počty jsou za posledních dvanáct herních měsíců. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "timepicker": {
+    "refresh_intervals": [
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "OpenTTD",
+      "tags": [
+        "openttd-cs"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Zdroj dat",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1
+      },
+      {
+        "name": "game",
+        "label": "Hra",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "current": {}
+      },
+      {
+        "name": "icargo",
+        "label": "Náklad průmyslu",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "regex": "/^(?<text>.*)\\|(?<value>.*)$/",
+        "definition": "import \"dict\"\nimport \"influxdata/influxdb/schema\"\n\nnames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\n\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({_value: dict.get(dict: names, key: r._value, default: r._value) + \"|\" + r._value}))",
+        "query": "import \"dict\"\nimport \"influxdata/influxdb/schema\"\n\nnames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\n\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({_value: dict.get(dict: names, key: r._value, default: r._value) + \"|\" + r._value}))",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "itype",
+        "label": "Typ průmyslu",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "regex": "/^(?<text>.*)\\|(?<value>.*)$/",
+        "definition": "import \"dict\"\nimport \"influxdata/influxdb/schema\"\n\nnames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\n\nschema.tagValues(bucket: \"openttd\", tag: \"industry_type\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({_value: dict.get(dict: names, key: r._value, default: r._value) + \"|\" + r._value}))",
+        "query": "import \"dict\"\nimport \"influxdata/influxdb/schema\"\n\nnames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\n\nschema.tagValues(bucket: \"openttd\", tag: \"industry_type\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")\n  |> map(fn: (r) => ({_value: dict.get(dict: names, key: r._value, default: r._value) + \"|\" + r._value}))",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "town",
+        "label": "Název města obsahuje",
+        "type": "textbox",
+        "hide": 0,
+        "query": "",
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Obsluhovaná města",
+      "description": "Města, ze kterých byl za posledních dvanáct měsíců odvezen alespoň jeden cestující, ze všech měst.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {served: 0, total: 0},\n      fn: (r, accumulator) => ({\n          served: if r.transported_year > 0 then accumulator.served + 1 else accumulator.served,\n          total: accumulator.total + 1,\n      }),\n  )\n  |> map(fn: (r) => ({text: string(v: r.served) + \" z \" + string(v: r.total)}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^text$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Přepravení cestující",
+      "description": "Podíl všech cestujících vzniklých na mapě, který byl přepraven, posledních dvanáct měsíců.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {produced: 0, transported: 0},\n      fn: (r, accumulator) => ({\n          produced: accumulator.produced + r.produced_year,\n          transported: accumulator.transported + r.transported_year,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.produced > 0 then float(v: r.transported) / float(v: r.produced) else 0.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Neodvezeno z měst",
+      "description": "Cestující vzniklí ve městech, která už obsluhuješ, které nikdo neodvezl, posledních dvanáct měsíců.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sum()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Obsluhovaný průmysl",
+      "description": "Produkující průmysl, ze kterého byl za posledních dvanáct měsíců odvezen nějaký náklad, ze všeho produkujícího průmyslu.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type)}))\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group(columns: [\"industry_id\"])\n  |> reduce(identity: {transported_year: 0}, fn: (r, accumulator) => ({transported_year: accumulator.transported_year + r.transported_year}))\n  |> group()\n  |> reduce(\n      identity: {served: 0, total: 0},\n      fn: (r, accumulator) => ({\n          served: if r.transported_year > 0 then accumulator.served + 1 else accumulator.served,\n          total: accumulator.total + 1,\n      }),\n  )\n  |> map(fn: (r) => ({text: string(v: r.served) + \" z \" + string(v: r.total)}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^text$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Přepravený náklad průmyslu",
+      "description": "Podíl veškerého nákladu vyrobeného průmyslem na mapě, který byl přepraven, posledních dvanáct měsíců.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type)}))\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {produced: 0, transported: 0},\n      fn: (r, accumulator) => ({\n          produced: accumulator.produced + r.produced_year,\n          transported: accumulator.transported + r.transported_year,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.produced > 0 then float(v: r.transported) / float(v: r.produced) else 0.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Neodvezeno z průmyslu",
+      "description": "Náklad vyrobený v průmyslu, který už obsluhuješ, který nikdo neodvezl, posledních dvanáct měsíců.",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type)}))\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sum()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Největší neobsluhované město",
+      "description": "Město, kde vzniká nejvíce cestujících a žádný není odvezen.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"town\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^town$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Stáří snímku",
+      "description": "Stáří uložené hry, kterou tento dashboard zobrazuje. Bridge čte každé automatické uložení serveru (ve výchozím nastavení každých 10 minut); pozastavený server neukládá.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1800
+              },
+              {
+                "color": "#e5484d",
+                "value": 7200
+              }
+            ]
+          },
+          "decimals": 0,
+          "noValue": "Žádný snímek"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Největší města bez obsluhy",
+      "description": "Města, ze kterých nikdo nevozí cestující, podle cestujících vzniklých za posledních dvanáct měsíců.",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({town: r.town, \"Cestujících za rok\": r.produced_year}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "town",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "barchart",
+      "title": "Nejvíce neodvezených cestujících",
+      "description": "Města, která už obsluhuješ, podle cestujících, kteří vznikli, ale nebyli odvezeni. Více zastávek nebo vozidel se tu vyplatí bez nových kolejí.",
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 6,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({town: r.town, \"Neodvezeno za rok\": r._value}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "town",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Města",
+      "description": "Všechna města od největšího, s cestujícími a poštou vzniklými za posledních dvanáct měsíců a podílem, který byl přepraven.",
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and (r.cargo == \"Passengers\" or r.cargo == \"Mail\") and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({town: r.town, town_id: r.town_id, key: r.cargo + \"_\" + r._field, _value: r._value}))\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"key\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with\n      share: if r.Passengers_produced_year > 0 then float(v: r.Passengers_transported_year) / float(v: r.Passengers_produced_year) else 0.0,\n      left: r.Passengers_produced_year - r.Passengers_transported_year,\n      mail_share: if exists r.Mail_produced_year and r.Mail_produced_year > 0 then float(v: r.Mail_transported_year) / float(v: r.Mail_produced_year) else 0.0,\n  }))\n  |> sort(columns: [\"Passengers_produced_year\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cestující / rok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Přepraveno"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Podíl"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#338ced",
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Neodvezeno"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pošta / rok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Podíl pošty"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "town": true,
+              "Passengers_produced_year": true,
+              "Passengers_transported_year": true,
+              "share": true,
+              "left": true,
+              "Mail_produced_year": true,
+              "mail_share": true
+            },
+            "indexByName": {
+              "town": 0,
+              "Passengers_produced_year": 1,
+              "Passengers_transported_year": 2,
+              "share": 3,
+              "left": 4,
+              "Mail_produced_year": 5,
+              "mail_share": 6
+            },
+            "renameByName": {
+              "town": "Město",
+              "Passengers_produced_year": "Cestující / rok",
+              "Passengers_transported_year": "Přepraveno",
+              "share": "Podíl",
+              "left": "Neodvezeno",
+              "Mail_produced_year": "Pošta / rok",
+              "mail_share": "Podíl pošty"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "barchart",
+      "title": "Největší průmysl bez obsluhy",
+      "description": "Průmysl, ze kterého nikdo nic nevozí, podle nákladu vyrobeného za posledních dvanáct měsíců.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 6,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type)}))\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.industry + \" · \" + r.cargo, \"Vyrobeno za rok\": r.produced_year}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "place",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "barchart",
+      "title": "Nejvíce neodvezeného nákladu",
+      "description": "Průmysl, který už obsluhuješ, podle nákladu, který byl vyroben, ale nebyl odvezen. Nízký podíl také sráží hodnocení stanice a s ním i produkci.",
+      "gridPos": {
+        "x": 6,
+        "y": 13,
+        "w": 6,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type)}))\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.industry + \" · \" + r.cargo, \"Neodvezeno za rok\": r._value}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "place",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Průmysl",
+      "description": "Veškerý průmysl, který za posledních dvanáct měsíců něco vyrobil, od největšího.",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type)}))\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with\n      share: if r.produced_year > 0 then float(v: r.transported_year) / float(v: r.produced_year) else 0.0,\n      left: r.produced_year - r.transported_year,\n  }))\n  |> sort(columns: [\"produced_year\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Náklad"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vyrobeno / rok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Přepraveno"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Podíl"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#338ced",
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Neodvezeno"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "industry": true,
+              "cargo": true,
+              "produced_year": true,
+              "transported_year": true,
+              "share": true,
+              "left": true
+            },
+            "indexByName": {
+              "industry": 0,
+              "cargo": 1,
+              "produced_year": 2,
+              "transported_year": 3,
+              "share": 4,
+              "left": 5
+            },
+            "renameByName": {
+              "industry": "Průmysl",
+              "cargo": "Náklad",
+              "produced_year": "Vyrobeno / rok",
+              "transported_year": "Přepraveno",
+              "share": "Podíl",
+              "left": "Neodvezeno"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

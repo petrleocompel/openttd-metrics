@@ -4,7 +4,7 @@
   "tags": [
     "openttd-single-company"
   ],
-  "description": "Where passengers and cargo pile up and which stations are served badly. The Cargo filter applies to every panel. Needs the savegame reader (OTTD_SAVE_DIR).",
+  "description": "Where passengers and cargo pile up and which stations are served badly. The filters apply to every panel: the cargo, what the station consists of (choose Airport to see only stations with an airport) and a part of the name of the station or of its town. Needs the savegame reader (OTTD_SAVE_DIR).",
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
@@ -63,15 +63,15 @@
           "type": "influxdb",
           "uid": "${datasource}"
         },
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "current": {},
         "hide": 0,
         "includeAll": false,
         "multi": false,
         "options": [],
         "refresh": 2,
-        "sort": 1
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "current": {}
       },
       {
         "name": "cargo",
@@ -81,6 +81,12 @@
           "type": "influxdb",
           "uid": "${datasource}"
         },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
         "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\")",
         "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\")",
         "current": {
@@ -92,13 +98,77 @@
             "$__all"
           ]
         },
-        "hide": 0,
-        "includeAll": true,
-        "multi": true,
-        "options": [],
-        "refresh": 2,
-        "sort": 1,
         "allValue": ".*"
+      },
+      {
+        "name": "stype",
+        "label": "Station type",
+        "type": "custom",
+        "hide": 0,
+        "multi": true,
+        "includeAll": true,
+        "query": "Train station : train,Lorry station : lorry,Bus stop : bus,Airport : airport,Harbour : dock",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Train station",
+            "value": "train"
+          },
+          {
+            "selected": false,
+            "text": "Lorry station",
+            "value": "lorry"
+          },
+          {
+            "selected": false,
+            "text": "Bus stop",
+            "value": "bus"
+          },
+          {
+            "selected": false,
+            "text": "Airport",
+            "value": "airport"
+          },
+          {
+            "selected": false,
+            "text": "Harbour",
+            "value": "dock"
+          }
+        ]
+      },
+      {
+        "name": "station",
+        "label": "Station or town contains",
+        "type": "textbox",
+        "hide": 0,
+        "query": "",
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
       }
     ]
   },
@@ -107,7 +177,7 @@
       "id": 1,
       "type": "stat",
       "title": "Stations",
-      "description": "Stations that handle the selected cargo.",
+      "description": "Stations of the selected type that handle the selected cargo.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -125,7 +195,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> group(columns: [\"company_name\", \"station\"])\n  |> count()\n  |> group()\n  |> count()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> group(columns: [\"company_name\", \"station\"])\n  |> count()\n  |> group()\n  |> count()\n"
         }
       ],
       "fieldConfig": {
@@ -168,7 +238,7 @@
       "id": 2,
       "type": "stat",
       "title": "Waiting now",
-      "description": "Units of the selected cargo waiting at all stations.",
+      "description": "Units of the selected cargo waiting at the selected stations.",
       "gridPos": {
         "x": 3,
         "y": 0,
@@ -186,7 +256,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -229,7 +299,7 @@
       "id": 3,
       "type": "stat",
       "title": "Passengers waiting",
-      "description": "Passengers waiting at all stations. Zero when the Cargo filter excludes passengers.",
+      "description": "Passengers waiting at the selected stations. Zero when the Cargo filter excludes passengers.",
       "gridPos": {
         "x": 6,
         "y": 0,
@@ -247,7 +317,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo == \"Passengers\" and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo == \"Passengers\" and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -290,7 +360,7 @@
       "id": 4,
       "type": "stat",
       "title": "Fullest station",
-      "description": "The station with the most of the selected cargo waiting.",
+      "description": "The selected station with the most of the selected cargo waiting.",
       "gridPos": {
         "x": 9,
         "y": 0,
@@ -308,7 +378,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> group(columns: [\"company_name\", \"station\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"station\"])\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> group(columns: [\"company_name\", \"station\"])\n  |> sum()\n  |> group()\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"station\"])\n"
         }
       ],
       "fieldConfig": {
@@ -350,7 +420,7 @@
       "id": 5,
       "type": "stat",
       "title": "Average rating",
-      "description": "Mean rating over all stations for the selected cargo. The share of produced cargo a station receives grows with its rating.",
+      "description": "Mean rating over the selected stations for the selected cargo. The share of produced cargo a station receives grows with its rating.",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -368,7 +438,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> mean()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> mean()\n"
         }
       ],
       "fieldConfig": {
@@ -437,7 +507,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> filter(fn: (r) => r._value < 38)\n  |> count()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> filter(fn: (r) => r._value < 38)\n  |> count()\n"
         }
       ],
       "fieldConfig": {
@@ -502,7 +572,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sort(columns: [\"_value\"])\n  |> limit(n: 1)\n  |> map(fn: (r) => ({place: r.station + \" · \" + r.cargo, _value: r._value}))\n  |> keep(columns: [\"place\"])\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sort(columns: [\"_value\"])\n  |> limit(n: 1)\n  |> map(fn: (r) => ({place: r.station + \" · \" + r.cargo}))\n"
         }
       ],
       "fieldConfig": {
@@ -632,7 +702,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.station + \" · \" + r.cargo, \"Waiting\": r._value}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.station + \" · \" + r.cargo, \"Waiting\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -691,7 +761,7 @@
       "id": 10,
       "type": "table",
       "title": "Stations and cargo",
-      "description": "Every cargo a station handles: how much waits, how the station is rated for it and how long ago a vehicle last loaded it.",
+      "description": "Every cargo a station handles: how much waits, how the station is rated for it and how long ago a vehicle last loaded it. Type lists what the station consists of.",
       "gridPos": {
         "x": 9,
         "y": 3,
@@ -709,7 +779,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\" or r._field == \"days_since_pickup\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"company_name\", \"station\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"waiting\"], desc: true)\n"
+          "query": "import \"strings\"\n\nfacilityNames = (v) => if exists v then strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: v, t: \"+\", u: \", \"), t: \"train\", u: \"Train station\"), t: \"lorry\", u: \"Lorry station\"), t: \"bus\", u: \"Bus stop\"), t: \"airport\", u: \"Airport\"), t: \"dock\", u: \"Harbour\"), t: \"none\", u: \"None\") else \"\"\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\" or r._field == \"days_since_pickup\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"company_name\", \"station\", \"facilities\", \"town\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with facilities: facilityNames(v: r.facilities)}))\n  |> sort(columns: [\"waiting\"], desc: true)\n"
         }
       ],
       "fieldConfig": {
@@ -726,12 +796,36 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cargo"
+              "options": "Type"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Town"
             },
             "properties": [
               {
                 "id": "custom.width",
                 "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cargo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
               }
             ]
           },
@@ -747,7 +841,7 @@
               },
               {
                 "id": "custom.width",
-                "value": 100
+                "value": 85
               }
             ]
           },
@@ -867,6 +961,8 @@
             "excludeByName": {},
             "includeByName": {
               "station": true,
+              "facilities": true,
+              "town": true,
               "cargo": true,
               "waiting": true,
               "rating": true,
@@ -874,13 +970,17 @@
             },
             "indexByName": {
               "station": 0,
-              "cargo": 1,
-              "waiting": 2,
-              "rating": 3,
-              "days_since_pickup": 4
+              "facilities": 1,
+              "town": 2,
+              "cargo": 3,
+              "waiting": 4,
+              "rating": 5,
+              "days_since_pickup": 6
             },
             "renameByName": {
               "station": "Station",
+              "facilities": "Type",
+              "town": "Town",
               "cargo": "Cargo",
               "waiting": "Waiting",
               "rating": "Rating",
@@ -894,7 +994,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Waiting at the six fullest stations",
-      "description": "The selected cargo waiting at each snapshot, for the six stations that are fullest now.",
+      "description": "The selected cargo waiting at each snapshot, for the six selected stations that are fullest now.",
       "gridPos": {
         "x": 0,
         "y": 13,
@@ -912,7 +1012,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfullest = from(bucket: \"openttd\")\n    |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n    |> filter(fn: (r) => r._time == snapshot)\n    |> group(columns: [\"station\"])\n    |> sum()\n    |> group()\n    |> sort(columns: [\"_value\"], desc: true)\n    |> limit(n: 6)\n    |> findColumn(fn: (key) => true, column: \"station\")\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => contains(value: r.station, set: fullest))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"station\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"station\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfullest = from(bucket: \"openttd\")\n    |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n    |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n    |> filter(fn: (r) => r._time == snapshot)\n    |> group(columns: [\"station\"])\n    |> sum()\n    |> group()\n    |> sort(columns: [\"_value\"], desc: true)\n    |> limit(n: 6)\n    |> findColumn(fn: (key) => true, column: \"station\")\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => contains(value: r.station, set: fullest))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"station\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"station\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -975,7 +1075,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sort(columns: [\"_value\"])\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.station + \" · \" + r.cargo, \"Rating\": r._value}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"rating\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sort(columns: [\"_value\"])\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.station + \" · \" + r.cargo, \"Rating\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -1043,7 +1143,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Waiting by cargo",
-      "description": "Cargo waiting at all stations at each snapshot, stacked by cargo type.",
+      "description": "Cargo waiting at the selected stations at each snapshot, stacked by cargo type.",
       "gridPos": {
         "x": 16,
         "y": 13,
@@ -1061,7 +1161,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"cargo\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"cargo\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\") and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"cargo\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"cargo\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {

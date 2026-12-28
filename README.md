@@ -51,7 +51,7 @@ Grafana is then available on port 3000 with the dashboards from
   cargo, ratings, fleet composition and a table of current company standings.
 - **OpenTTD Lines**: which lines and vehicles lose money.
 - **OpenTTD Stations**: where passengers and cargo pile up, and which stations are
-  rated badly.
+  rated badly, with filters for cargo, station type (for example only airports) and name.
 - **OpenTTD Finances**: revenue and running costs per transport type, and what the rest
   of the money was spent on.
 - **OpenTTD Fleet**: age, reliability and load of every vehicle.
@@ -69,10 +69,12 @@ Grafana is then available on port 3000 with the dashboards from
 All of them except Overview, Company, Server and Metrics are built on the
 [savegame metrics](#savegame-metrics).
 
-Each dashboard comes in a second variant for a game with a single company, in
-[`grafana-dashboards/single-company/`](grafana-dashboards/single-company/): the same
-panels with every company selector, column and legend removed. In Grafana they are in
-the folder `single-company`.
+Every dashboard comes in four sets, each in its own Grafana folder: for several companies
+([`multi-company/`](grafana-dashboards/multi-company/)), for a game with a single company
+([`single-company/`](grafana-dashboards/single-company/): the same panels with every
+company selector, column and legend removed), and both of them in Czech
+([`multi-company-cz/`](grafana-dashboards/multi-company-cz/),
+[`single-company-cz/`](grafana-dashboards/single-company-cz/)).
 
 Money is shown in Czech koruna, converted at the game's own rate. Another currency is one
 command away: see [Currency](grafana-dashboards/README.md#currency).
@@ -289,8 +291,10 @@ vehicles carry different cargo):
 | `worst_vehicle_profit` | Lowest `profit_last_year` among its vehicles. |
 | `oldest_vehicle_days` | Age of its oldest vehicle. |
 
-`openttd_station_cargo`, tagged with `station` and `cargo`, one point for every cargo a
-station has a rating for:
+`openttd_station_cargo`, tagged with `station`, `cargo`, `town` and `facilities`, one
+point for every cargo a station has a rating for. `facilities` lists what the station
+consists of, out of `train`, `lorry`, `bus`, `airport` and `dock`, joined with `+` as in
+`train+bus`. `town` is the town the station belongs to.
 
 | Field | Description |
 | --- | --- |
@@ -298,7 +302,7 @@ station has a rating for:
 | `rating` | Station rating for this cargo in percent. |
 | `days_since_pickup` | Days since a vehicle last loaded this cargo. |
 
-`openttd_station`, tagged with `station`: `waiting` (all cargo together),
+`openttd_station`, tagged with `station`, `town` and `facilities`: `waiting` (all cargo together),
 `cargo_types`, `rating_min` and `rating_avg`.
 
 `openttd_company_expenses`, tagged with `category`, with the fields `this_year` and

@@ -63,7 +63,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.4.0"
+__version__ = "2.5.0"
 
 
 # ---------------------------------------------------------------------------

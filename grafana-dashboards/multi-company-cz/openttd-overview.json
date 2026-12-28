@@ -1,10 +1,10 @@
 {
-  "uid": "openttd-overview",
-  "title": "OpenTTD Overview",
+  "uid": "openttd-overview-cs",
+  "title": "OpenTTD Přehled",
   "tags": [
-    "openttd"
+    "openttd-cs"
   ],
-  "description": "Single-screen overview of an OpenTTD server, sized for a 1920x1080 display.",
+  "description": "Přehled serveru OpenTTD na jedné obrazovce, navržený pro rozlišení 1920x1080.",
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
@@ -32,7 +32,7 @@
       "type": "dashboards",
       "title": "OpenTTD",
       "tags": [
-        "openttd"
+        "openttd-cs"
       ],
       "asDropdown": false,
       "includeVars": true,
@@ -45,7 +45,7 @@
     "list": [
       {
         "name": "datasource",
-        "label": "Data source",
+        "label": "Zdroj dat",
         "type": "datasource",
         "query": "influxdb",
         "current": {},
@@ -57,30 +57,36 @@
       },
       {
         "name": "game",
-        "label": "Game",
+        "label": "Hra",
         "type": "query",
         "datasource": {
           "type": "influxdb",
           "uid": "${datasource}"
         },
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "current": {},
         "hide": 0,
         "includeAll": false,
         "multi": false,
         "options": [],
         "refresh": 2,
-        "sort": 1
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "current": {}
       },
       {
         "name": "company",
-        "label": "Company",
+        "label": "Firma",
         "type": "query",
         "datasource": {
           "type": "influxdb",
           "uid": "${datasource}"
         },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
         "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
         "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
         "current": {
@@ -92,12 +98,6 @@
             "$__all"
           ]
         },
-        "hide": 0,
-        "includeAll": true,
-        "multi": true,
-        "options": [],
-        "refresh": 2,
-        "sort": 1,
         "allValue": ".*"
       }
     ]
@@ -106,8 +106,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Game date",
-      "description": "Current in-game date.",
+      "title": "Herní datum",
+      "description": "Aktuální datum ve hře.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -125,7 +125,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "months = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_year\" or r._field == \"game_month\" or r._field == \"game_day\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, date: string(v: r.game_day) + \" \" + months[r.game_month - 1] + \" \" + string(v: r.game_year)}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_year\" or r._field == \"game_month\" or r._field == \"game_day\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, date: string(v: r.game_day) + \". \" + string(v: r.game_month) + \". \" + string(v: r.game_year)}))\n"
         }
       ],
       "timeFrom": "3m",
@@ -168,8 +168,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Game speed",
-      "description": "In-game days per real minute over the last two polls. Normal speed is about 27; 0 means the game is paused (a dedicated server pauses while nobody is connected).",
+      "title": "Rychlost hry",
+      "description": "Herní dny za skutečnou minutu z posledních dvou měření. Běžná rychlost je asi 27; 0 znamená, že je hra pozastavená (dedikovaný server se pozastaví, když není nikdo připojen).",
       "gridPos": {
         "x": 3,
         "y": 0,
@@ -194,13 +194,13 @@
       "hideTimeOverride": true,
       "fieldConfig": {
         "defaults": {
-          "unit": "suffix: d/min",
+          "unit": "suffix: dní/min",
           "mappings": [
             {
               "type": "value",
               "options": {
                 "0": {
-                  "text": "Paused",
+                  "text": "Pozastaveno",
                   "index": 0
                 }
               }
@@ -241,8 +241,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Players online",
-      "description": "Connected clients, including spectators.",
+      "title": "Hráči online",
+      "description": "Připojení klienti včetně diváků.",
       "gridPos": {
         "x": 6,
         "y": 0,
@@ -301,8 +301,8 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Companies",
-      "description": "Companies in the game.",
+      "title": "Firmy",
+      "description": "Firmy ve hře.",
       "gridPos": {
         "x": 9,
         "y": 0,
@@ -361,8 +361,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Vehicles",
-      "description": "All vehicles of the selected companies.",
+      "title": "Vozidla",
+      "description": "Všechna vozidla vybraných firem.",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -421,8 +421,8 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Stations",
-      "description": "All stations of the selected companies.",
+      "title": "Stanice",
+      "description": "Všechny stanice vybraných firem.",
       "gridPos": {
         "x": 15,
         "y": 0,
@@ -481,8 +481,8 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Cargo last quarter",
-      "description": "Cargo units delivered in the last finished quarter, summed over the selected companies. The admin port caps a company at 65,535.",
+      "title": "Náklad za minulé čtvrtletí",
+      "description": "Jednotky nákladu doručené v posledním dokončeném čtvrtletí, sečtené za vybrané firmy. Admin port hlásí za jednu firmu nejvýše 65 535.",
       "gridPos": {
         "x": 18,
         "y": 0,
@@ -541,8 +541,8 @@
     {
       "id": 8,
       "type": "stat",
-      "title": "Data age",
-      "description": "Time since the bridge last wrote a point. It polls every 15 s by default; a growing value means the bridge or the game server is down.",
+      "title": "Stáří dat",
+      "description": "Doba od posledního zápisu bridge. Ve výchozím nastavení se dotazuje každých 15 s; rostoucí hodnota znamená, že neběží bridge nebo herní server.",
       "gridPos": {
         "x": 21,
         "y": 0,
@@ -613,8 +613,8 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Bank balance",
-      "description": "Money in the bank.",
+      "title": "Stav na účtu",
+      "description": "Peníze na účtu.",
       "gridPos": {
         "x": 0,
         "y": 3,
@@ -675,8 +675,8 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Company value",
-      "description": "Company value at the end of the last finished quarter.",
+      "title": "Hodnota firmy",
+      "description": "Hodnota firmy na konci posledního dokončeného čtvrtletí.",
       "gridPos": {
         "x": 8,
         "y": 3,
@@ -737,8 +737,8 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Profit this year",
-      "description": "Income minus expenses since 1 January of the current game year; resets every year.",
+      "title": "Letošní zisk",
+      "description": "Příjmy minus výdaje od 1. ledna aktuálního herního roku; každý rok začíná od nuly.",
       "gridPos": {
         "x": 16,
         "y": 3,
@@ -799,8 +799,8 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Loan",
-      "description": "Current loan.",
+      "title": "Půjčka",
+      "description": "Aktuální půjčka.",
       "gridPos": {
         "x": 0,
         "y": 10,
@@ -862,8 +862,8 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Cargo delivered per quarter",
-      "description": "Cargo units delivered in the last finished quarter (capped at 65,535 by the admin port).",
+      "title": "Doručený náklad za čtvrtletí",
+      "description": "Jednotky nákladu doručené v posledním dokončeném čtvrtletí (admin port hlásí nejvýše 65 535).",
       "gridPos": {
         "x": 6,
         "y": 10,
@@ -925,8 +925,8 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Performance rating",
-      "description": "Performance rating of the last finished quarter, 0 to 1000.",
+      "title": "Hodnocení výkonu",
+      "description": "Hodnocení výkonu za poslední dokončené čtvrtletí, 0 až 1000.",
       "gridPos": {
         "x": 12,
         "y": 10,
@@ -989,8 +989,8 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Vehicles per company",
-      "description": "Total number of vehicles.",
+      "title": "Vozidla podle firem",
+      "description": "Celkový počet vozidel.",
       "gridPos": {
         "x": 18,
         "y": 10,
@@ -1052,8 +1052,8 @@
     {
       "id": 16,
       "type": "table",
-      "title": "Companies now",
-      "description": "Latest values per company, sorted by company value. Shows the last 3 minutes regardless of the time range.",
+      "title": "Firmy teď",
+      "description": "Poslední hodnoty za každou firmu, seřazené podle hodnoty firmy. Ukazuje poslední 3 minuty bez ohledu na zvolené časové období.",
       "gridPos": {
         "x": 0,
         "y": 16,
@@ -1106,7 +1106,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Balance"
+              "options": "Účet"
             },
             "properties": [
               {
@@ -1118,7 +1118,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Loan"
+              "options": "Půjčka"
             },
             "properties": [
               {
@@ -1130,7 +1130,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Profit (year)"
+              "options": "Zisk (rok)"
             },
             "properties": [
               {
@@ -1142,7 +1142,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Value"
+              "options": "Hodnota"
             },
             "properties": [
               {
@@ -1154,7 +1154,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Rating"
+              "options": "Hodnocení"
             },
             "properties": [
               {
@@ -1193,7 +1193,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cargo (qtr)"
+              "options": "Náklad (čtvrtl.)"
             },
             "properties": [
               {
@@ -1205,7 +1205,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Vehicles"
+              "options": "Vozidla"
             },
             "properties": [
               {
@@ -1221,7 +1221,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Stations"
+              "options": "Stanice"
             },
             "properties": [
               {
@@ -1273,16 +1273,16 @@
               "total_stations": 9
             },
             "renameByName": {
-              "company_name": "Company",
+              "company_name": "Firma",
               "players_online": "Online",
-              "balance": "Balance",
-              "loan": "Loan",
-              "income": "Profit (year)",
-              "value_last_quarter": "Value",
-              "performance_last_quarter": "Rating",
-              "cargo_last_quarter": "Cargo (qtr)",
-              "total_vehicles": "Vehicles",
-              "total_stations": "Stations"
+              "balance": "Účet",
+              "loan": "Půjčka",
+              "income": "Zisk (rok)",
+              "value_last_quarter": "Hodnota",
+              "performance_last_quarter": "Hodnocení",
+              "cargo_last_quarter": "Náklad (čtvrtl.)",
+              "total_vehicles": "Vozidla",
+              "total_stations": "Stanice"
             }
           }
         }
@@ -1291,8 +1291,8 @@
     {
       "id": 17,
       "type": "timeseries",
-      "title": "Vehicles by type",
-      "description": "Vehicles of the selected companies, stacked by type.",
+      "title": "Vozidla podle typu",
+      "description": "Vozidla vybraných firem, skládaná podle typu.",
       "gridPos": {
         "x": 12,
         "y": 16,
@@ -1310,7 +1310,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\nnames = [\"trains\": \"Trains\", \"lorries\": \"Lorries\", \"buses\": \"Buses\", \"planes\": \"Aircraft\", \"ships\": \"Ships\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"trains\" or r._field == \"lorries\" or r._field == \"buses\" or r._field == \"planes\" or r._field == \"ships\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\nnames = [\"trains\": \"Vlaky\", \"lorries\": \"Nákladní auta\", \"buses\": \"Autobusy\", \"planes\": \"Letadla\", \"ships\": \"Lodě\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"trains\" or r._field == \"lorries\" or r._field == \"buses\" or r._field == \"planes\" or r._field == \"ships\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1340,7 +1340,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Trains"
+              "options": "Vlaky"
             },
             "properties": [
               {
@@ -1355,7 +1355,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Lorries"
+              "options": "Nákladní auta"
             },
             "properties": [
               {
@@ -1370,7 +1370,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Buses"
+              "options": "Autobusy"
             },
             "properties": [
               {
@@ -1385,7 +1385,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Aircraft"
+              "options": "Letadla"
             },
             "properties": [
               {
@@ -1400,7 +1400,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Ships"
+              "options": "Lodě"
             },
             "properties": [
               {
@@ -1430,8 +1430,8 @@
     {
       "id": 18,
       "type": "timeseries",
-      "title": "Stations by type",
-      "description": "Stations of the selected companies, stacked by facility. A station with several facilities counts once for each.",
+      "title": "Stanice podle typu",
+      "description": "Stanice vybraných firem, skládané podle částí. Stanice s více částmi se počítá za každou z nich.",
       "gridPos": {
         "x": 18,
         "y": 16,
@@ -1449,7 +1449,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\nnames = [\"train_stations\": \"Train stations\", \"lorry_stations\": \"Lorry stations\", \"bus_stops\": \"Bus stops\", \"airports\": \"Airports\", \"harbours\": \"Harbours\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"train_stations\" or r._field == \"lorry_stations\" or r._field == \"bus_stops\" or r._field == \"airports\" or r._field == \"harbours\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\nnames = [\"train_stations\": \"Nádraží\", \"lorry_stations\": \"Nákladové rampy\", \"bus_stops\": \"Autobusové zastávky\", \"airports\": \"Letiště\", \"harbours\": \"Přístavy\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"train_stations\" or r._field == \"lorry_stations\" or r._field == \"bus_stops\" or r._field == \"airports\" or r._field == \"harbours\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1479,7 +1479,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Train stations"
+              "options": "Nádraží"
             },
             "properties": [
               {
@@ -1494,7 +1494,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Lorry stations"
+              "options": "Nákladové rampy"
             },
             "properties": [
               {
@@ -1509,7 +1509,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Bus stops"
+              "options": "Autobusové zastávky"
             },
             "properties": [
               {
@@ -1524,7 +1524,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Airports"
+              "options": "Letiště"
             },
             "properties": [
               {
@@ -1539,7 +1539,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Harbours"
+              "options": "Přístavy"
             },
             "properties": [
               {

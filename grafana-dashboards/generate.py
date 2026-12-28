@@ -3,27 +3,31 @@
 
     python grafana-dashboards/generate.py [--currency CZK]
 
-Every dashboard is written twice from the same definition:
+Every dashboard is written four times from the same definition:
 
-* ``openttd-*.json`` has a *Company* variable, a company column in its tables
+* ``multi-company/`` has a *Company* variable, a company column in its tables
   and one chart line per company.
-* ``single-company/openttd-*.json`` is for a game with one company: no company
-  variable, column or legend anywhere. If the game does have several companies
-  their numbers are added up.
+* ``single-company/`` is for a game with one company: no company variable,
+  column or legend anywhere. If the game does have several companies their
+  numbers are added up.
+* ``multi-company-cz/`` and ``single-company-cz/`` are the same two in Czech;
+  the texts are in ``czech.py``.
 
 Each dashboard is 24 x 22 grid units, which is one 1920x1080 screen.
-Edit this file rather than the JSON, or the two sets drift apart.
+Edit this file rather than the JSON, or the sets drift apart.
 
 Money is stored in pounds, the way OpenTTD keeps it, and converted in the
 queries: ``--currency`` picks one of the game's currencies, ``--rate`` and
 ``--unit`` describe any other. The choice is written into every dashboard,
-including the hand-made ``openttd-metrics.json``.
+including the hand-made ``multi-company/openttd-metrics.json``.
 """
 
 import argparse
 import json
 import re
 from pathlib import Path
+
+import czech
 
 DS = {"type": "influxdb", "uid": "${datasource}"}
 
@@ -73,6 +77,8 @@ def set_currency(code=DEFAULT_CURRENCY, rate=None, unit=None):
 TYPE = ' and r.vehicle_type =~ /^(${type:regex})$/'
 CARGO = ' and r.cargo =~ /^(${cargo:regex})$/'
 ICARGO = ' and r.cargo =~ /^(${icargo:regex})$/'
+VCARGO = ' and r.cargo =~ /^(${vcargo:regex})$/'
+ITYPE = ' and r.industry_type =~ /^(${itype:regex})$/'
 
 RANGE = 'from(bucket: "openttd")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n'
 SNAPSHOT = (
@@ -83,16 +89,13 @@ SNAPSHOT = (
     "  |> last()\n"
     "  |> findRecord(fn: (key) => true, idx: 0))._time\n\n"
 )
-TYPES = ('types = ["train": "Trains", "road": "Road vehicles", "aircraft": "Aircraft", "ship": "Ships"]\n'
-         "transport = (v) => dict.get(dict: types, key: v, default: v)\n\n")
-TYPE_DICT = 'import "dict"\n\n' + TYPES
-TYPE_DICT_STRINGS = 'import "dict"\nimport "strings"\n\n' + TYPES
 WINDOW = "  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n"
 ONE_ROW = ('  |> map(fn: (r) => ({r with k: "all"}))\n'
            '  |> pivot(rowKey: ["k"], columnKey: ["_field"], valueColumn: "_value")\n')
 
 ECON, FLEET, GAME, SAVE = "openttd_company_economy", "openttd_company_fleet", "openttd_game", "openttd_savegame"
 VEH, LINE, EXP = "openttd_vehicle", "openttd_line", "openttd_company_expenses"
+STATION_CARGO, COMPANY_CARGO = "openttd_station_cargo", "openttd_company_cargo"
 #: The fields that hold money, per measurement.
 MONEY_FIELDS = {
     ECON: ["balance", "loan", "income", "value_last_quarter", "value_prev_quarter"],
@@ -101,6 +104,112 @@ MONEY_FIELDS = {
     EXP: ["this_year", "last_year"],
 }
 TOWN, IND, ACC = "openttd_town_cargo", "openttd_industry_cargo", "openttd_town_acceptance"
+#: What a station can consist of: the word in the "facilities" tag and its name.
+FACILITIES = (("train", "Train station"), ("lorry", "Lorry station"), ("bus", "Bus stop"),
+              ("airport", "Airport"), ("dock", "Harbour"))
+
+#: The sets of dashboards: (directory, single company, language).
+VARIANTS = (("multi-company", False, "en"), ("single-company", True, "en"),
+            ("multi-company-cz", False, "cs"), ("single-company-cz", True, "cs"))
+#: The texts of every language but English: language -> module with ``TEXT``
+#: (what the dashboards say), ``CARGO`` and ``INDUSTRIES`` (what the game calls things).
+LANGUAGES = {"cs": czech}
+#: Set by :func:`build_all`; :func:`L` and the query helpers read it.
+LANG = "en"
+#: English texts that were asked for and have no translation, per language.
+MISSING: dict[str, set] = {}
+#: Translations that were used, to find the ones nothing asks for any more.
+USED: dict[str, set] = {}
+
+
+def L(text: str) -> str:
+    """``text`` in the language of the dashboard being built. Everything a
+    dashboard says goes through here exactly once, on its way into the JSON
+    or into a query; the code itself only handles the English text."""
+    if LANG == "en" or not text:
+        return text
+    USED.setdefault(LANG, set()).add(text)
+    translated = LANGUAGES[LANG].TEXT.get(text)
+    if translated is None:
+        MISSING.setdefault(LANG, set()).add(text)
+        return text
+    return translated
+
+
+def quoted(text: str) -> str:
+    """A Flux string literal, or record key, with the translation of ``text``."""
+    return json.dumps(L(text), ensure_ascii=False)
+
+
+def flux_dict(pairs: dict) -> str:
+    return "[" + ", ".join(f"{json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}"
+                           for k, v in pairs.items()) + "]"
+
+
+def cargo_of(expr: str = "r.cargo") -> str:
+    """Flux for the name of a cargo as the dashboard shows it."""
+    return expr if LANG == "en" else f"cargoName(v: {expr})"
+
+
+def _lookup(name: str, pairs: dict) -> str:
+    return f"{name}s = {flux_dict(pairs)}\n{name} = (v) => dict.get(dict: {name}s, key: v, default: v)\n"
+
+
+def _facility_names() -> str:
+    # "train+bus" -> "Train station, Bus stop". Every word is replaced once, and
+    # no name contains a word that is replaced after it.
+    expr = 'strings.replaceAll(v: v, t: "+", u: ", ")'
+    for word, name in FACILITIES + (("none", "None"),):
+        expr = f'strings.replaceAll(v: {expr}, t: "{word}", u: {quoted(name)})'
+    return f'facilityNames = (v) => if exists v then {expr} else ""\n'
+
+
+#: Functions a query may call; :func:`finish` writes the definition in front of
+#: every query that does.
+HELPERS = (
+    ("transport(", lambda: _lookup("transport", {k: L(v) for k, v in TYPE_LABELS.items()})),
+    ("cargoName(", lambda: _lookup("cargoName", LANGUAGES[LANG].CARGO)),
+    ("industryName(", lambda: _lookup("industryName", LANGUAGES[LANG].INDUSTRIES)),
+    ("facilityNames(", _facility_names),
+)
+
+
+def finish(query: str) -> str:
+    """Put the imports of a query first, once each, followed by the helper
+    functions the query calls."""
+    imports, body = [], []
+    for line in query.split("\n"):
+        if line.startswith('import "'):
+            if line not in imports:
+                imports.append(line)
+        else:
+            body.append(line)
+    text = "\n".join(body).lstrip("\n")
+    helpers = "".join(define() for call, define in HELPERS if call in text)
+    for package in ("dict", "strings"):
+        line = f'import "{package}"'
+        if f"{package}." in helpers + text and line not in imports:
+            imports.append(line)
+    head = "\n".join(imports) + "\n\n" if imports else ""
+    return head + (helpers + "\n" if helpers else "") + text
+
+
+def localize(measurement: str) -> str:
+    """Flux that puts what a measurement calls things into the dashboard's
+    language: cargo names, and industries, which are "<town> <type>"."""
+    if LANG == "en":
+        return ""
+    columns = []
+    if measurement in (VEH, LINE, STATION_CARGO, COMPANY_CARGO, IND, ACC):
+        columns.append("cargo: cargoName(v: r.cargo)")
+    if measurement == IND:
+        columns.append('industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else '
+                       'industryName(v: r.industry_type) + " " '
+                       '+ strings.trimSuffix(v: r.industry, suffix: " " + r.industry_type)')
+    if measurement == ACC:
+        columns.append("acceptor: industryName(v: r.acceptor)")
+    return "  |> map(fn: (r) => ({r with " + ", ".join(columns) + "}))\n" if columns else ""
+
 
 #: Set by :func:`build_all`; the dashboard functions below read it.
 SINGLE = False
@@ -126,31 +235,39 @@ def in_currency(fields, money):
     return f"  |> map(fn: (r) => ({{r with _value: {value}}}))\n"
 
 
-def source(measurement, fields, extra="", company=True):
+def source(measurement, fields, extra="", company=True, where=""):
     """Flux up to and including the filter on measurement, game, fields and company.
-    Money comes out in the chosen currency."""
+    Money comes out in the chosen currency.
+
+    ``extra`` is added to that filter and may only compare tags every row has.
+    ``where`` is a condition for a filter of its own, for tags that older rows
+    lack: the storage cannot evaluate it, so it must not hold up the first filter."""
     cond = f'r._measurement == "{measurement}" and r.game == "${{game}}"'
     if fields:
         cond += " and (" + " or ".join(f'r._field == "{f}"' for f in fields) + ")"
     return (RANGE + f"  |> filter(fn: (r) => {cond}{company_filter() if company else ''}{extra})\n"
+            + (f"  |> filter(fn: (r) => {where})\n" if where else "")
             + in_currency(fields, MONEY_FIELDS.get(measurement, [])))
 
 
-def latest(measurement, fields, extra="", imports="", company=True):
-    """Rows of the newest snapshot, in one table."""
-    return (imports + SNAPSHOT + source(measurement, fields, extra, company)
-            + "  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n")
+def latest(measurement, fields, extra="", imports="", company=True, where=""):
+    """Rows of the newest snapshot, in one table, named in the dashboard's language."""
+    return (imports + SNAPSHOT + source(measurement, fields, extra, company, where)
+            + "  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n" + localize(measurement))
 
 
-def pivoted(measurement, fields, keys, extra="", company=True):
+def pivoted(measurement, fields, keys, extra="", company=True, where=""):
     """The newest snapshot with one row per ``keys`` and one column per field."""
-    return (latest(measurement, fields, extra, company=company)
+    return (latest(measurement, fields, extra, company=company, where=where)
             + f'  |> pivot(rowKey: {json.dumps(keys)}, columnKey: ["_field"], valueColumn: "_value")\n')
 
 
 def wide(column):
     """One table with a column per value of ``column``, so series are named after it."""
-    return (f'  |> group()\n  |> pivot(rowKey: ["_time"], columnKey: ["{column}"], valueColumn: "_value")\n'
+    translate = (f"  |> map(fn: (r) => ({{r with cargo: {cargo_of()}}}))\n"
+                 if column == "cargo" and LANG != "en" else "")
+    return (translate
+            + f'  |> group()\n  |> pivot(rowKey: ["_time"], columnKey: ["{column}"], valueColumn: "_value")\n'
             '  |> sort(columns: ["_time"])\n')
 
 
@@ -159,13 +276,13 @@ def by_company(label, fn="sum"):
     if not SINGLE:
         return wide("company_name")
     return (f'  |> group(columns: ["_time"])\n  |> {fn}()\n  |> group()\n'
-            f'  |> map(fn: (r) => ({{_time: r._time, "{label}": r._value}}))\n'
+            f'  |> map(fn: (r) => ({{_time: r._time, {quoted(label)}: r._value}}))\n'
             '  |> sort(columns: ["_time"])\n')
 
 
 def named(label):
     """Finish a single time series under a readable name."""
-    return (f'  |> map(fn: (r) => ({{_time: r._time, "{label}": r._value}}))\n')
+    return f"  |> map(fn: (r) => ({{_time: r._time, {quoted(label)}: r._value}}))\n"
 
 
 def width(n):
@@ -195,29 +312,33 @@ class Dashboard:
 
     def __init__(self, name, title, description, variables=(), refresh="1m", time_from="now-6h"):
         self.name, self.title, self.description = name, title, description
-        self.variables = set(variables)
+        self.variables = list(variables)
         self.refresh, self.time_from = refresh, time_from
         self.panels = []
 
     def add(self, kind, title, x, y, w, h, query, description="", **extra):
-        p = {"id": len(self.panels) + 1, "type": kind, "title": title, "description": description,
+        p = {"id": len(self.panels) + 1, "type": kind, "title": L(title), "description": L(description),
              "gridPos": {"x": x, "y": y, "w": w, "h": h}, "datasource": DS,
-             "targets": [{"refId": "A", "datasource": DS, "query": query}]}
+             "targets": [{"refId": "A", "datasource": DS, "query": finish(query)}]}
         p.update(extra)
         self.panels.append(p)
         return p
 
     def stat(self, title, x, query, description="", unit="none", text_field=None, thresholds=None,
              decimals=None, no_value=None, w=3, mappings=None, sparkline=False, time_from=None, color="text"):
+        mappings = [{**m, "options": {value: {**shown, "text": L(shown["text"])}
+                                      for value, shown in m["options"].items()}} for m in mappings or []]
         defaults = {
-            "unit": unit, "mappings": mappings or [],
+            "unit": L(unit) if unit.startswith("suffix:") else unit, "mappings": mappings,
             "color": {"mode": "thresholds" if thresholds else "fixed", "fixedColor": color},
             "thresholds": {"mode": "absolute", "steps": thresholds or [{"color": color, "value": None}]},
         }
         if decimals is not None:
             defaults["decimals"] = decimals
         if no_value is not None:
-            defaults["noValue"] = no_value
+            # A number, with or without the currency, reads the same in every language.
+            defaults["noValue"] = no_value if no_value == NO_MONEY or not re.search(r"[^\W\d]{2}", no_value) \
+                else L(no_value)
         extra = {"timeFrom": time_from, "hideTimeOverride": True} if time_from else {}
         return self.add("stat", title, x, 0, w, 3, query, description, **extra,
                         fieldConfig={"defaults": defaults, "overrides": []},
@@ -287,6 +408,7 @@ class Dashboard:
         """columns: (source column, header, unit or None, extra override properties)."""
         if SINGLE:
             columns = [c for c in columns if c[0] != "company_name"]
+        columns = [(c, L(header), unit, props) for c, header, unit, props in columns]
         overrides = []
         for _, header, unit, props in columns:
             properties = ([{"id": "unit", "value": unit}] if unit else []) + list(props or [])
@@ -303,47 +425,38 @@ class Dashboard:
 
     @staticmethod
     def _colors(colors):
-        return [{"matcher": {"id": "byName", "options": name},
+        return [{"matcher": {"id": "byName", "options": L(name)},
                  "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": color}}]}
                 for name, color in (colors or {}).items()]
 
     def build(self):
-        tags = 'import "influxdata/influxdb/schema"\nschema.tagValues(bucket: "openttd", tag: "%s"%s)'
+        tags = 'schema.tagValues(bucket: "openttd", tag: "%s"%s)'
 
-        def query_variable(name, label, query, multi=True):
-            variable = {"name": name, "label": label, "type": "query", "datasource": DS, "definition": query,
-                        "query": query, "current": {}, "hide": 0, "includeAll": multi, "multi": multi,
-                        "options": [], "refresh": 2, "sort": 1}
+        def query_variable(name, label, query, multi=True, names=None):
+            """``names`` translates the values: the variable then shows the
+            translation and still holds the value the data has."""
+            query = 'import "influxdata/influxdb/schema"\n' + query
+            variable = {"name": name, "label": L(label), "type": "query", "datasource": DS, "hide": 0,
+                        "includeAll": multi, "multi": multi, "options": [], "refresh": 2, "sort": 1}
+            if names and LANG != "en":
+                query = ('import "dict"\n' + query.replace("\n", f"\n\nnames = {flux_dict(names)}\n\n", 1)
+                         + "\n  |> map(fn: (r) => ({_value: dict.get(dict: names, key: r._value, default: r._value)"
+                           ' + "|" + r._value}))')
+                variable["regex"] = r"/^(?<text>.*)\|(?<value>.*)$/"
+            variable.update(definition=query, query=query, current={})
             if multi:
                 variable.update(allValue=".*", current={"selected": True, "text": ["All"], "value": ["$__all"]})
             return variable
 
-        variables = [
-            {"name": "datasource", "label": "Data source", "type": "datasource", "query": "influxdb",
-             "current": {}, "hide": 0, "includeAll": False, "multi": False, "options": [], "refresh": 1},
-            query_variable("game", "Game", tags % ("game", ""), multi=False),
-        ]
-        if not SINGLE and "nocompany" not in self.variables:
-            variables.append(query_variable(
-                "company", "Company", tags % ("company_name", ', predicate: (r) => r.game == "${game}"')))
-        if "icargo" in self.variables:
-            variables.append(query_variable("icargo", "Industry cargo", tags % (
-                "cargo", ', predicate: (r) => r._measurement == "openttd_industry_cargo" and r.game == "${game}"')))
-        if "type" in self.variables:
-            variables.append({
-                "name": "type", "label": "Vehicle type", "type": "custom",
-                "query": ",".join(f"{label} : {value}" for value, label in TYPE_LABELS.items()),
-                "options": [{"selected": True, "text": "All", "value": "$__all"}]
-                + [{"selected": False, "text": label, "value": value} for value, label in TYPE_LABELS.items()],
-                "current": {"selected": True, "text": ["All"], "value": ["$__all"]},
-                "hide": 0, "includeAll": True, "allValue": ".*", "multi": True})
-        if "cargo" in self.variables:
-            variables.append(query_variable("cargo", "Cargo", tags % (
-                "cargo", ', predicate: (r) => r._measurement == "openttd_station_cargo" and r.game == "${game}"')))
+        def tag_variable(name, label, measurement, tag, names=None):
+            return query_variable(name, label, tags % (
+                tag, f', predicate: (r) => r._measurement == "{measurement}" and r.game == "${{game}}"'),
+                names=names)
 
         def custom_variable(name, label, choices, multi):
+            choices = [(L(text), value) for text, value in choices]
             options = [{"selected": False, "text": text, "value": value} for text, value in choices]
-            variable = {"name": name, "label": label, "type": "custom", "hide": 0, "multi": multi,
+            variable = {"name": name, "label": L(label), "type": "custom", "hide": 0, "multi": multi,
                         "includeAll": multi, "query": ",".join(f"{text} : {value}" for text, value in choices)}
             if multi:
                 variable.update(allValue=".*", current={"selected": True, "text": ["All"], "value": ["$__all"]},
@@ -353,22 +466,47 @@ class Dashboard:
                 variable.update(current=dict(options[0]), options=options)
             return variable
 
-        if "acceptance" in self.variables:
-            variables += [
-                query_variable("acargo", "Cargo", tags % (
-                    "cargo", ', predicate: (r) => r._measurement == "openttd_town_acceptance" and r.game == "${game}"')),
-                custom_variable("kind", "Accepted by", [("Houses", "houses"), ("Industries", "industry")], True),
-                custom_variable("minpop", "Population", [("Any", "0")] + [
-                    (f"{n:,}".replace(",", " ") + " or more", str(n)) for n in (500, 1000, 2000, 5000)], False),
-                {"name": "town", "label": "Town name contains", "type": "textbox", "hide": 0, "query": "",
-                 "current": {"selected": False, "text": "", "value": ""},
-                 "options": [{"selected": True, "text": "", "value": ""}]},
-            ]
+        def text_variable(name, label):
+            return {"name": name, "label": L(label), "type": "textbox", "hide": 0, "query": "",
+                    "current": {"selected": False, "text": "", "value": ""},
+                    "options": [{"selected": True, "text": "", "value": ""}]}
 
-        tag = "openttd-single-company" if SINGLE else "openttd"
+        names = LANGUAGES[LANG] if LANG != "en" else None
+        cargo_names, industry_names = (names.CARGO, names.INDUSTRIES) if names else (None, None)
+        known = {
+            "type": lambda: custom_variable("type", "Vehicle type",
+                                            [(label, value) for value, label in TYPE_LABELS.items()], True),
+            "cargo": lambda: tag_variable("cargo", "Cargo", STATION_CARGO, "cargo", cargo_names),
+            "stype": lambda: custom_variable("stype", "Station type",
+                                             [(label, word) for word, label in FACILITIES], True),
+            "station": lambda: text_variable("station", "Station or town contains"),
+            "line": lambda: text_variable("line", "Line name contains"),
+            "vcargo": lambda: tag_variable("vcargo", "Cargo", VEH, "cargo", cargo_names),
+            "vehicle": lambda: text_variable("vehicle", "Vehicle or line contains"),
+            "icargo": lambda: tag_variable("icargo", "Industry cargo", IND, "cargo", cargo_names),
+            "itype": lambda: tag_variable("itype", "Industry type", IND, "industry_type", industry_names),
+            "acargo": lambda: tag_variable("acargo", "Cargo", ACC, "cargo", cargo_names),
+            "kind": lambda: custom_variable("kind", "Accepted by",
+                                            [("Houses", "houses"), ("Industries", "industry")], True),
+            "minpop": lambda: custom_variable("minpop", "Population", [("Any", "0")] + [
+                (f"{n:,}".replace(",", " ") + " or more", str(n)) for n in (500, 1000, 2000, 5000)], False),
+            "town": lambda: text_variable("town", "Town name contains"),
+        }
+        variables = [
+            {"name": "datasource", "label": L("Data source"), "type": "datasource", "query": "influxdb",
+             "current": {}, "hide": 0, "includeAll": False, "multi": False, "options": [], "refresh": 1},
+            query_variable("game", "Game", tags % ("game", ""), multi=False),
+        ]
+        if not SINGLE and "nocompany" not in self.variables:
+            variables.append(query_variable(
+                "company", "Company", tags % ("company_name", ', predicate: (r) => r.game == "${game}"')))
+        variables += [known[name]() for name in self.variables if name != "nocompany"]
+
+        suffix = ("-single" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
+        tag = "openttd" + ("-single-company" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
         return {
-            "uid": self.name + ("-single" if SINGLE else ""), "title": self.title, "tags": [tag],
-            "description": self.description,
+            "uid": self.name + suffix, "title": L(self.title), "tags": [tag],
+            "description": L(self.description),
             "schemaVersion": 39, "version": 1, "editable": True, "graphTooltip": 1,
             "refresh": self.refresh, "time": {"from": self.time_from, "to": "now"}, "timezone": "browser",
             "timepicker": {"refresh_intervals": ["15s", "30s", "1m", "5m", "15m"]},
@@ -402,15 +540,21 @@ def game_series(field):
     return source(GAME, [field], company=False) + WINDOW + '  |> keep(columns: ["_time", "_value"])\n'
 
 
-GAME_DATE = (
-    'months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]\n\n'
-    + RANGE
-    + '  |> filter(fn: (r) => r._measurement == "openttd_game" and r.game == "${game}"'
-      ' and (r._field == "game_year" or r._field == "game_month" or r._field == "game_day"))\n'
-      "  |> last()\n"
-      '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
-      '  |> map(fn: (r) => ({_time: r._time, date: string(v: r.game_day) + " " + months[r.game_month - 1] + " " + string(v: r.game_year)}))\n'
-)
+def game_date():
+    """The in-game date as text, written the way the language does."""
+    if LANG == "cs":
+        months, text = "", 'string(v: r.game_day) + ". " + string(v: r.game_month) + ". " + string(v: r.game_year)'
+    else:
+        months = 'months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]\n\n'
+        text = 'string(v: r.game_day) + " " + months[r.game_month - 1] + " " + string(v: r.game_year)'
+    return (months + RANGE
+            + '  |> filter(fn: (r) => r._measurement == "openttd_game" and r.game == "${game}"'
+              ' and (r._field == "game_year" or r._field == "game_month" or r._field == "game_day"))\n'
+              "  |> last()\n"
+              '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
+              f"  |> map(fn: (r) => ({{_time: r._time, date: {text}}}))\n")
+
+
 GAME_SPEED = (
     RANGE
     + '  |> filter(fn: (r) => r._measurement == "openttd_game" and r.game == "${game}" and r._field == "game_date")\n'
@@ -434,7 +578,7 @@ def overview():
                   refresh="15s", time_from="now-3h")
     several = t(", summed over the selected companies", "")
 
-    d.stat("Game date", 0, GAME_DATE, "Current in-game date.", text_field="date", time_from="3m", color=BLUE)
+    d.stat("Game date", 0, game_date(), "Current in-game date.", text_field="date", time_from="3m", color=BLUE)
     d.stat("Game speed", 3, GAME_SPEED, SPEED_HELP, unit="suffix: d/min", decimals=0, time_from="3m",
            mappings=PAUSED, color=BLUE)
     d.stat("Players online", 6, game_series("clients"), "Connected clients, including spectators.",
@@ -515,7 +659,7 @@ def overview():
 
     def by_type(title, x, pairs, description):
         colors = dict(zip((label for _, label in pairs), (BLUE, ORANGE, GREEN, YELLOW, PINK)))
-        names = "[" + ", ".join(f'"{field}": "{label}"' for field, label in pairs) + "]"
+        names = flux_dict({field: L(label) for field, label in pairs})
         d.timeseries(title, x, 16, 6, 6,
                      f'import "dict"\n\nnames = {names}\n\n'
                      + source(FLEET, [field for field, _ in pairs]) + WINDOW
@@ -544,10 +688,11 @@ def lines():
     d = Dashboard(
         "openttd-lines", "OpenTTD Lines",
         "Which lines make money and which lose it. A line is a vehicle group, or for ungrouped vehicles the "
-        "route they share. Needs the savegame reader (OTTD_SAVE_DIR).", ["type"])
-    profit = latest(LINE, ["profit_last_year"], TYPE)
+        "route they share. Needs the savegame reader (OTTD_SAVE_DIR).", ["type", "line"])
+    chosen = TYPE + ' and r.line =~ /(?i)${line:regex}/'
+    profit = latest(LINE, ["profit_last_year"], chosen)
 
-    d.stat("Lines", 0, latest(LINE, ["vehicles"], TYPE) + "  |> count()\n",
+    d.stat("Lines", 0, latest(LINE, ["vehicles"], chosen) + "  |> count()\n",
            "Lines with at least one vehicle.", no_value="0")
     d.stat("Losing lines", 3, profit + "  |> filter(fn: (r) => r._value < 0)\n  |> count()\n",
            "Lines whose vehicles together lost money in the last finished game year.", no_value="0",
@@ -559,7 +704,7 @@ def lines():
            "Vehicle profit of all lines in the last finished game year (income minus running costs; "
            "purchases, construction and loan interest are not part of it).", unit=MONEY, thresholds=SIGN_STEPS)
     d.stat("Losing vehicles", 12,
-           latest(VEH, ["profit_last_year"], TYPE) + "  |> filter(fn: (r) => r._value < 0)\n  |> count()\n",
+           latest(VEH, ["profit_last_year"], chosen) + "  |> filter(fn: (r) => r._value < 0)\n  |> count()\n",
            "Vehicles that lost money in the last finished game year.", no_value="0",
            thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
     d.stat("Worst line", 15,
@@ -572,22 +717,23 @@ def lines():
 
     d.bars("Lowest profit last year", 0, 3, 9, 10,
            profit + '  |> sort(columns: ["_value"])\n  |> limit(n: 12)\n'
-           '  |> map(fn: (r) => ({line: r.line, "Profit last year": r._value}))\n',
+           f'  |> map(fn: (r) => ({{line: r.line, {quoted("Profit last year")}: r._value}}))\n',
            "The 12 lines that earned the least in the last finished game year. Red bars lost money.",
            "line", unit=MONEY, thresholds=PROFIT_BAR_STEPS)
     d.table(
         "Lines", 9, 3, 15, 10,
         pivoted(LINE, ["vehicles", "profit_last_year", "profit_this_year", "value", "vehicles_losing",
                        "worst_vehicle_profit", "capacity", "stations"],
-                ["company_name", "vehicle_type", "line", "cargo"], TYPE)
+                ["company_name", "vehicle_type", "line", "cargo"], chosen)
         + "  |> map(fn: (r) => ({r with\n"
+          "      vehicle_type: transport(v: r.vehicle_type),\n"
           "      per_vehicle: r.profit_last_year / r.vehicles,\n"
           "      roi: if r.value > 0 then float(v: r.profit_last_year) / float(v: r.value) else 0.0,\n"
           "  }))\n"
           '  |> sort(columns: ["profit_last_year"])\n',
         "All lines, worst first. Return is last year's profit divided by what the vehicles are worth now. "
         "\"This year\" restarts every 1 January, so early in a year it says little.",
-        [("line", "Line", None, None), ("vehicle_type", "Type", None, width(80)),
+        [("line", "Line", None, None), ("vehicle_type", "Type", None, width(110)),
          ("cargo", "Cargo", None, width(100)), ("vehicles", "Veh.", "none", width(60)),
          ("profit_last_year", "Profit last year", MONEY, COLOR_TEXT),
          ("profit_this_year", "This year", MONEY, COLOR_TEXT), ("per_vehicle", "Per vehicle", MONEY, COLOR_TEXT),
@@ -599,11 +745,11 @@ def lines():
     d.timeseries(
         "Yearly profit of the six worst lines", 0, 13, 9, 9,
         SNAPSHOT
-        + "worst = " + source(LINE, ["profit_last_year"], TYPE).replace("\n", "\n  ", 2).rstrip()
+        + "worst = " + source(LINE, ["profit_last_year"], chosen).replace("\n", "\n  ", 2).rstrip()
         + "\n    |> filter(fn: (r) => r._time == snapshot)\n    |> group()\n"
           '    |> sort(columns: ["_value"])\n    |> limit(n: 6)\n'
           '    |> findColumn(fn: (key) => true, column: "line")\n\n'
-        + source(LINE, ["profit_last_year"], TYPE)
+        + source(LINE, ["profit_last_year"], chosen)
         + "  |> filter(fn: (r) => contains(value: r.line, set: worst))\n" + WINDOW
         + '  |> group(columns: ["_time", "line"])\n  |> sum()\n' + wide("line"),
         "Profit of the last finished year at each snapshot, for the six lines that are worst now. "
@@ -611,7 +757,7 @@ def lines():
     d.table(
         "Vehicles", 9, 13, 15, 9,
         pivoted(VEH, ["profit_last_year", "profit_this_year", "age_days", "reliability", "value", "capacity"],
-                ["company_name", "vehicle_type", "vehicle", "line", "route", "cargo"], TYPE)
+                ["company_name", "vehicle_type", "vehicle", "line", "route", "cargo"], chosen)
         + "  |> map(fn: (r) => ({r with age: float(v: r.age_days) / 365.25}))\n"
           '  |> sort(columns: ["profit_last_year"])\n',
         "Every vehicle, worst first. A vehicle younger than two years is not judged by the game yet.",
@@ -631,50 +777,65 @@ def lines():
 def stations():
     d = Dashboard(
         "openttd-stations", "OpenTTD Stations",
-        "Where passengers and cargo pile up and which stations are served badly. The Cargo filter applies "
-        "to every panel. Needs the savegame reader (OTTD_SAVE_DIR).", ["cargo"])
-    measurement = "openttd_station_cargo"
-    waiting = latest(measurement, ["waiting"], CARGO)
-    rating = latest(measurement, ["rating"], CARGO)
+        "Where passengers and cargo pile up and which stations are served badly. The filters apply to every "
+        "panel: the cargo, what the station consists of (choose Airport to see only stations with an airport) "
+        "and a part of the name of the station or of its town. Needs the savegame reader (OTTD_SAVE_DIR).",
+        ["cargo", "stype", "station"])
+    # A station lists what it has as "train+bus". Rows written before the bridge
+    # reported that have neither tag; they pass as long as no type is chosen.
+    chosen = ('(if exists r.facilities then r.facilities else "") =~ /(^|\\+)(${stype:regex})(\\+|$)/'
+              ' and (r.station =~ /(?i)${station:regex}/'
+              ' or (if exists r.town then r.town else "") =~ /(?i)${station:regex}/)')
+
+    def now(fields, extra=""):
+        return latest(STATION_CARGO, fields, extra + CARGO, where=chosen)
+
+    def history():
+        return source(STATION_CARGO, ["waiting"], CARGO, where=chosen)
+
+    waiting, rating = now(["waiting"]), now(["rating"])
     per_station = '  |> group(columns: ["company_name", "station"])\n  |> sum()\n  |> group()\n'
-    label = '  |> map(fn: (r) => ({place: r.station + " · " + r.cargo, _value: r._value}))\n'
+    place = 'place: r.station + " · " + r.cargo'
 
     d.stat("Stations", 0, waiting + '  |> group(columns: ["company_name", "station"])\n  |> count()\n  |> group()\n  |> count()\n',
-           "Stations that handle the selected cargo.", no_value="0")
+           "Stations of the selected type that handle the selected cargo.", no_value="0")
     d.stat("Waiting now", 3, waiting + "  |> sum()\n",
-           "Units of the selected cargo waiting at all stations.", unit="short", no_value="0")
-    d.stat("Passengers waiting", 6,
-           latest(measurement, ["waiting"], ' and r.cargo == "Passengers"' + CARGO) + "  |> sum()\n",
-           "Passengers waiting at all stations. Zero when the Cargo filter excludes passengers.",
+           "Units of the selected cargo waiting at the selected stations.", unit="short", no_value="0")
+    d.stat("Passengers waiting", 6, now(["waiting"], ' and r.cargo == "Passengers"') + "  |> sum()\n",
+           "Passengers waiting at the selected stations. Zero when the Cargo filter excludes passengers.",
            unit="short", no_value="0")
     d.stat("Fullest station", 9,
            waiting + per_station + '  |> sort(columns: ["_value"], desc: true)\n  |> limit(n: 1)\n'
            '  |> keep(columns: ["station"])\n',
-           "The station with the most of the selected cargo waiting.", text_field="station")
+           "The selected station with the most of the selected cargo waiting.", text_field="station")
     d.stat("Average rating", 12, rating + "  |> mean()\n",
-           "Mean rating over all stations for the selected cargo. The share of produced cargo a station "
-           "receives grows with its rating.", unit="percent", decimals=0, thresholds=RATING_STEPS)
+           "Mean rating over the selected stations for the selected cargo. The share of produced cargo a "
+           "station receives grows with its rating.", unit="percent", decimals=0, thresholds=RATING_STEPS)
     d.stat("Poor ratings", 15, rating + "  |> filter(fn: (r) => r._value < 38)\n  |> count()\n",
            "Station cargoes rated below 38 %, which the game calls poor or worse.", no_value="0",
            thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
     d.stat("Worst served", 18,
-           rating + '  |> sort(columns: ["_value"])\n  |> limit(n: 1)\n' + label + '  |> keep(columns: ["place"])\n',
+           rating + '  |> sort(columns: ["_value"])\n  |> limit(n: 1)\n'
+           f'  |> map(fn: (r) => ({{{place}}}))\n',
            "The station cargo with the lowest rating.", text_field="place")
     d.snapshot_age()
 
     d.bars("Most cargo waiting", 0, 3, 9, 10,
            waiting + '  |> sort(columns: ["_value"], desc: true)\n  |> limit(n: 12)\n'
-           + '  |> map(fn: (r) => ({place: r.station + " · " + r.cargo, "Waiting": r._value}))\n',
+           + f'  |> map(fn: (r) => ({{{place}, {quoted("Waiting")}: r._value}}))\n',
            "The 12 largest piles. A pile that keeps growing needs more or bigger vehicles.",
            "place", unit="short", minimum=0)
     d.table(
         "Stations and cargo", 9, 3, 15, 10,
-        pivoted(measurement, ["waiting", "rating", "days_since_pickup"], ["company_name", "station", "cargo"], CARGO)
-        + '  |> sort(columns: ["waiting"], desc: true)\n',
+        pivoted(STATION_CARGO, ["waiting", "rating", "days_since_pickup"],
+                ["company_name", "station", "facilities", "town", "cargo"], CARGO, where=chosen)
+        + "  |> map(fn: (r) => ({r with facilities: facilityNames(v: r.facilities)}))\n"
+          '  |> sort(columns: ["waiting"], desc: true)\n',
         "Every cargo a station handles: how much waits, how the station is rated for it and how long ago a "
-        "vehicle last loaded it.",
-        [("station", "Station", None, None), ("cargo", "Cargo", None, width(120)),
-         ("waiting", "Waiting", "short", width(100)), ("rating", "Rating", "percent", gauge(RATING_STEPS)),
+        "vehicle last loaded it. Type lists what the station consists of.",
+        [("station", "Station", None, None), ("facilities", "Type", None, width(190)),
+         ("town", "Town", None, width(120)), ("cargo", "Cargo", None, width(110)),
+         ("waiting", "Waiting", "short", width(85)), ("rating", "Rating", "percent", gauge(RATING_STEPS)),
          ("days_since_pickup", "Days since pickup", "none", width(140) + color_text(
              [{"color": "text", "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}])),
          ("company_name", "Company", None, None)])
@@ -682,26 +843,25 @@ def stations():
     d.timeseries(
         "Waiting at the six fullest stations", 0, 13, 9, 9,
         SNAPSHOT
-        + "fullest = " + source(measurement, ["waiting"], CARGO).replace("\n", "\n  ", 2).rstrip()
+        + "fullest = " + history().replace("\n", "\n  ").rstrip()
         + "\n    |> filter(fn: (r) => r._time == snapshot)\n"
           '    |> group(columns: ["station"])\n    |> sum()\n    |> group()\n'
           '    |> sort(columns: ["_value"], desc: true)\n    |> limit(n: 6)\n'
           '    |> findColumn(fn: (key) => true, column: "station")\n\n'
-        + source(measurement, ["waiting"], CARGO)
+        + history()
         + "  |> filter(fn: (r) => contains(value: r.station, set: fullest))\n" + WINDOW
         + '  |> group(columns: ["_time", "station"])\n  |> sum()\n' + wide("station"),
-        "The selected cargo waiting at each snapshot, for the six stations that are fullest now.",
+        "The selected cargo waiting at each snapshot, for the six selected stations that are fullest now.",
         unit="short", minimum=0)
     d.bars("Lowest ratings", 9, 13, 7, 9,
            rating + '  |> sort(columns: ["_value"])\n  |> limit(n: 12)\n'
-           + '  |> map(fn: (r) => ({place: r.station + " · " + r.cargo, "Rating": r._value}))\n',
+           + f'  |> map(fn: (r) => ({{{place}, {quoted("Rating")}: r._value}}))\n',
            "The 12 worst rated station cargoes. Ratings fall when vehicles come rarely, load slowly or are old.",
            "place", unit="percent", thresholds=RATING_STEPS, minimum=0, maximum=100)
     d.timeseries(
         "Waiting by cargo", 16, 13, 8, 9,
-        source(measurement, ["waiting"], CARGO) + WINDOW
-        + '  |> group(columns: ["_time", "cargo"])\n  |> sum()\n' + wide("cargo"),
-        "Cargo waiting at all stations at each snapshot, stacked by cargo type.",
+        history() + WINDOW + '  |> group(columns: ["_time", "cargo"])\n  |> sum()\n' + wide("cargo"),
+        "Cargo waiting at the selected stations at each snapshot, stacked by cargo type.",
         unit="short", stacked=True, minimum=0)
     return d
 
@@ -721,11 +881,11 @@ def finances():
     operating = " and r.category =~ /_revenue$|_running$|^property$/"
     not_revenue = " and r.category !~ /_revenue$/"
     negate = "  |> map(fn: (r) => ({_value: -r._value}))\n"
-    cost_names = (
-        'import "dict"\n\n'
-        'names = ["construction": "Construction", "new_vehicles": "New vehicles", "train_running": "Running trains",\n'
-        '    "road_running": "Running road vehicles", "aircraft_running": "Running aircraft", "ship_running": "Running ships",\n'
-        '    "property": "Property upkeep", "loan_interest": "Loan interest", "other": "Other"]\n\n')
+    cost_names = 'import "dict"\n\nnames = ' + flux_dict({key: L(name) for key, name in (
+        ("construction", "Construction"), ("new_vehicles", "New vehicles"), ("train_running", "Running trains"),
+        ("road_running", "Running road vehicles"), ("aircraft_running", "Running aircraft"),
+        ("ship_running", "Running ships"), ("property", "Property upkeep"),
+        ("loan_interest", "Loan interest"), ("other", "Other"))}) + "\n\n"
     transport_of = 'transport(v: strings.split(v: r.category, t: "_")[0])'
 
     d.stat("Revenue", 0, latest(EXP, ["last_year"], revenue) + "  |> sum()\n" + negate,
@@ -759,11 +919,10 @@ def finances():
     d.snapshot_age()
 
     d.bars("Revenue and running costs last year", 0, 3, 8, 10,
-           TYPE_DICT_STRINGS
-           + latest(EXP, ["last_year"], " and r.category =~ /_(revenue|running)$/")
+           latest(EXP, ["last_year"], " and r.category =~ /_(revenue|running)$/")
            + "  |> map(fn: (r) => ({\n"
              f"      transport: {transport_of},\n"
-             '      kind: if r.category =~ /_revenue$/ then "Revenue" else "Running costs",\n'
+             f'      kind: if r.category =~ /_revenue$/ then {quoted("Revenue")} else {quoted("Running costs")},\n'
              "      _value: if r.category =~ /_revenue$/ then -r._value else r._value,\n"
              "  }))\n"
              '  |> group(columns: ["transport", "kind"])\n  |> sum()\n  |> group()\n'
@@ -777,18 +936,19 @@ def finances():
            + '  |> group(columns: ["category"])\n  |> sum()\n  |> group()\n'
              "  |> filter(fn: (r) => r._value != 0)\n"
              '  |> sort(columns: ["_value"], desc: true)\n'
-             '  |> map(fn: (r) => ({category: dict.get(dict: names, key: r.category, default: r.category), "Spent": r._value}))\n',
+             "  |> map(fn: (r) => ({category: dict.get(dict: names, key: r.category, default: r.category), "
+             f"{quoted('Spent')}: r._value}}))\n",
            "Where the money went in the last finished game year, largest first.",
            "category", unit=MONEY)
     d.bars("Cargo delivered last quarter", 16, 3, 8, 10,
-           latest("openttd_company_cargo", ["delivered_last_quarter"])
+           latest(COMPANY_CARGO, ["delivered_last_quarter"])
            + '  |> group(columns: ["cargo"])\n  |> sum()\n  |> group()\n'
              '  |> sort(columns: ["_value"], desc: true)\n'
-             '  |> map(fn: (r) => ({cargo: r.cargo, "Delivered": r._value}))\n',
+             f'  |> map(fn: (r) => ({{cargo: r.cargo, {quoted("Delivered")}: r._value}}))\n',
            "Units of each cargo delivered in the last finished quarter.", "cargo", unit="short", minimum=0)
 
     def per_transport(extra):
-        return (TYPE_DICT_STRINGS + source(EXP, ["last_year"], extra) + WINDOW
+        return (source(EXP, ["last_year"], extra) + WINDOW
                 + f"  |> map(fn: (r) => ({{_time: r._time, transport: {transport_of}, _value: -r._value}}))\n"
                   '  |> group(columns: ["_time", "transport"])\n  |> sum()\n' + wide("transport"))
 
@@ -817,30 +977,32 @@ def fleet():
     d = Dashboard(
         "openttd-fleet", "OpenTTD Fleet",
         "Age, reliability and use of every vehicle: what needs replacing and what runs empty. "
-        "Needs the savegame reader (OTTD_SAVE_DIR).", ["type"])
+        "Needs the savegame reader (OTTD_SAVE_DIR).", ["type", "vcargo", "vehicle"])
     keys = ["company_name", "vehicle_type", "vehicle", "line", "cargo"]
+    chosen = (TYPE + VCARGO
+              + ' and (r.vehicle =~ /(?i)${vehicle:regex}/ or r.line =~ /(?i)${vehicle:regex}/)')
 
-    d.stat("Vehicles", 0, latest(VEH, ["value"], TYPE) + "  |> count()\n", "Vehicles in the snapshot.", no_value="0")
+    d.stat("Vehicles", 0, latest(VEH, ["value"], chosen) + "  |> count()\n", "Vehicles in the snapshot.", no_value="0")
     d.stat("Average age", 3,
-           latest(VEH, ["age_days"], TYPE) + "  |> mean()\n  |> map(fn: (r) => ({_value: r._value / 365.25}))\n",
+           latest(VEH, ["age_days"], chosen) + "  |> mean()\n  |> map(fn: (r) => ({_value: r._value / 365.25}))\n",
            "Mean vehicle age.", unit="suffix: yr", decimals=1)
     d.stat("Past their lifespan", 6,
-           pivoted(VEH, ["age_days", "max_age_days"], keys, TYPE)
+           pivoted(VEH, ["age_days", "max_age_days"], keys, chosen)
            + '  |> filter(fn: (r) => r.age_days >= r.max_age_days)\n  |> count(column: "age_days")\n',
            "Vehicles older than their design life. Their reliability keeps falling until they are replaced.",
            no_value="0", thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
-    d.stat("Average reliability", 9, latest(VEH, ["reliability"], TYPE) + "  |> mean()\n",
+    d.stat("Average reliability", 9, latest(VEH, ["reliability"], chosen) + "  |> mean()\n",
            "Mean reliability at the moment of the snapshot. It drops between services.", unit="percent",
            decimals=0,
            thresholds=[{"color": RED, "value": None}, {"color": AMBER, "value": 50}, {"color": "text", "value": 70}])
-    d.stat("Stopped", 12, latest(VEH, ["stopped"], TYPE) + "  |> filter(fn: (r) => r._value > 0)\n  |> count()\n",
+    d.stat("Stopped", 12, latest(VEH, ["stopped"], chosen) + "  |> filter(fn: (r) => r._value > 0)\n  |> count()\n",
            "Vehicles stopped by the player, in a depot or on the line.", no_value="0",
            thresholds=[{"color": "text", "value": None}, {"color": AMBER, "value": 1}])
-    d.stat("Crashed", 15, latest(VEH, ["crashed"], TYPE) + "  |> filter(fn: (r) => r._value > 0)\n  |> count()\n",
+    d.stat("Crashed", 15, latest(VEH, ["crashed"], chosen) + "  |> filter(fn: (r) => r._value > 0)\n  |> count()\n",
            "Wrecks still on the map.", no_value="0",
            thresholds=[{"color": "text", "value": None}, {"color": RED, "value": 1}])
     d.stat("Load now", 18,
-           latest(VEH, ["load", "capacity"], TYPE)
+           latest(VEH, ["load", "capacity"], chosen)
            + '  |> group(columns: ["_field"])\n  |> sum()\n  |> group()\n' + ONE_ROW
            + "  |> map(fn: (r) => ({_value: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0}))\n",
            "Share of the total capacity that was loaded at the moment of the snapshot.",
@@ -848,22 +1010,23 @@ def fleet():
     d.snapshot_age()
 
     d.bars("Least life left", 0, 3, 9, 10,
-           pivoted(VEH, ["age_days", "max_age_days"], keys, TYPE)
+           pivoted(VEH, ["age_days", "max_age_days"], keys, chosen)
            + "  |> map(fn: (r) => ({vehicle: r.vehicle, left: float(v: r.max_age_days - r.age_days) / 365.25}))\n"
              '  |> sort(columns: ["left"])\n  |> limit(n: 12)\n'
-             '  |> map(fn: (r) => ({vehicle: r.vehicle, "Years left": r.left}))\n',
+             f'  |> map(fn: (r) => ({{vehicle: r.vehicle, {quoted("Years left")}: r.left}}))\n',
            "The 12 vehicles closest to the end of their design life. Below zero they are overdue for "
            "replacement.", "vehicle", unit="none", decimals=1,
            thresholds=[{"color": RED, "value": None}, {"color": AMBER, "value": 0}, {"color": BLUE, "value": 2}])
     d.table(
         "Vehicles", 9, 3, 15, 10,
         pivoted(VEH, ["age_days", "max_age_days", "reliability", "breakdowns", "load", "capacity", "value",
-                      "stopped", "crashed", "profit_last_year"], keys, TYPE)
+                      "stopped", "crashed", "profit_last_year"], keys, chosen)
         + "  |> map(fn: (r) => ({r with\n"
           "      age: float(v: r.age_days) / 365.25,\n"
           "      left: float(v: r.max_age_days - r.age_days) / 365.25,\n"
           "      loaded: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0,\n"
-          '      state: if r.crashed > 0 then "Crashed" else if r.stopped > 0 then "Stopped" else "Running",\n'
+          f"      state: if r.crashed > 0 then {quoted('Crashed')} else if r.stopped > 0 then {quoted('Stopped')}"
+          f" else {quoted('Running')},\n"
           "  }))\n"
           '  |> sort(columns: ["left"])\n',
         "Every vehicle, the one closest to replacement first. Load is the share of capacity in use at the "
@@ -881,7 +1044,7 @@ def fleet():
     def by_type(title, x, field, fn, description, **options):
         d.timeseries(
             title, x, 13, 8, 9,
-            TYPE_DICT + source(VEH, [field], TYPE) + WINDOW
+            source(VEH, [field], chosen) + WINDOW
             + f'  |> group(columns: ["_time", "vehicle_type"])\n  |> {fn}()\n  |> group()\n'
               "  |> map(fn: (r) => ({_time: r._time, transport: transport(v: r.vehicle_type), _value: r._value}))\n"
             + wide("transport"),
@@ -907,15 +1070,18 @@ def opportunities():
         "openttd-opportunities", "OpenTTD Opportunities",
         "Where to build next: towns and industries that produce a lot and have little or none of it carried "
         "away. Counts cover the last twelve game months. Needs the savegame reader (OTTD_SAVE_DIR).",
-        ["nocompany", "icargo"])
+        ["nocompany", "icargo", "itype", "town"])
     year = ["produced_year", "transported_year"]
-    towns = pivoted(TOWN, year, ["town", "town_id"], ' and r.cargo == "Passengers"', company=False)
-    industries = pivoted(IND, year, ["industry", "industry_id", "industry_type", "cargo"], ICARGO, company=False)
+    named_like = ' and r.town =~ /(?i)${town:regex}/'
+    towns = pivoted(TOWN, year, ["town", "town_id"], ' and r.cargo == "Passengers"' + named_like, company=False)
+    # An industry is called after its town, so the name filter finds it too.
+    industries = pivoted(IND, year, ["industry", "industry_id", "industry_type", "cargo"],
+                         ICARGO + ITYPE + ' and r.industry =~ /(?i)${town:regex}/', company=False)
     served_of = ("  |> reduce(\n      identity: {served: 0, total: 0},\n"
                  "      fn: (r, accumulator) => ({\n"
                  "          served: if r.transported_year > 0 then accumulator.served + 1 else accumulator.served,\n"
                  "          total: accumulator.total + 1,\n      }),\n  )\n"
-                 '  |> map(fn: (r) => ({text: string(v: r.served) + " of " + string(v: r.total)}))\n')
+                 f"  |> map(fn: (r) => ({{text: string(v: r.served) + {quoted(' of ')} + string(v: r.total)}}))\n")
     share = ("  |> reduce(\n      identity: {produced: 0, transported: 0},\n"
              "      fn: (r, accumulator) => ({\n"
              "          produced: accumulator.produced + r.produced_year,\n"
@@ -956,18 +1122,18 @@ def opportunities():
 
     d.bars("Largest towns without service", 0, 3, 6, 10,
            towns + untouched + top.format("produced_year", 12)
-           + '  |> map(fn: (r) => ({town: r.town, "Passengers per year": r.produced_year}))\n',
+           + f'  |> map(fn: (r) => ({{town: r.town, {quoted("Passengers per year")}: r.produced_year}}))\n',
            "Towns nobody carries passengers from, by passengers generated in the last twelve months.",
            "town", unit="short", minimum=0)
     d.bars("Most passengers left behind", 6, 3, 6, 10,
            towns + left + top.format("_value", 12)
-           + '  |> map(fn: (r) => ({town: r.town, "Left behind per year": r._value}))\n',
+           + f'  |> map(fn: (r) => ({{town: r.town, {quoted("Left behind per year")}: r._value}}))\n',
            "Towns you already serve, by passengers that were generated but not carried. "
            "More stops or more vehicles here pay off without new track.",
            "town", unit="short", minimum=0)
     d.table(
         "Towns", 12, 3, 12, 10,
-        latest(TOWN, year, ' and (r.cargo == "Passengers" or r.cargo == "Mail")', company=False)
+        latest(TOWN, year, ' and (r.cargo == "Passengers" or r.cargo == "Mail")' + named_like, company=False)
         + '  |> map(fn: (r) => ({town: r.town, town_id: r.town_id, key: r.cargo + "_" + r._field, _value: r._value}))\n'
           '  |> pivot(rowKey: ["town", "town_id"], columnKey: ["key"], valueColumn: "_value")\n'
           "  |> map(fn: (r) => ({r with\n"
@@ -986,12 +1152,12 @@ def opportunities():
 
     d.bars("Largest industries without service", 0, 13, 6, 9,
            industries + untouched + top.format("produced_year", 12)
-           + "  |> map(fn: (r) => ({" + place + ', "Produced per year": r.produced_year}))\n',
+           + "  |> map(fn: (r) => ({" + place + f", {quoted('Produced per year')}: r.produced_year}}))\n",
            "Industries nobody carries anything from, by cargo produced in the last twelve months.",
            "place", unit="short", minimum=0)
     d.bars("Most cargo left behind", 6, 13, 6, 9,
            industries + left + top.format("_value", 12)
-           + "  |> map(fn: (r) => ({" + place + ', "Left behind per year": r._value}))\n',
+           + "  |> map(fn: (r) => ({" + place + f", {quoted('Left behind per year')}: r._value}}))\n",
            "Industries you already serve, by cargo that was produced but not carried. A low share also "
            "holds back the station rating, and with it the production.",
            "place", unit="short", minimum=0)
@@ -1019,7 +1185,7 @@ def cargo():
         "openttd-cargo", "OpenTTD Cargo",
         "One view per cargo type: what the map produces, how much of it is carried, what waits at stations, "
         "what the fleet can hold and what was delivered. Needs the savegame reader (OTTD_SAVE_DIR).")
-    delivered = latest("openttd_company_cargo", ["delivered_last_quarter"])
+    delivered = latest(COMPANY_CARGO, ["delivered_last_quarter"])
     by_cargo = '  |> group(columns: ["cargo"])\n  |> sum()\n  |> group()\n'
     produced_filter = (
         '  |> filter(fn: (r) => (r._measurement == "openttd_town_cargo" or r._measurement == "openttd_industry_cargo")'
@@ -1036,7 +1202,7 @@ def cargo():
            delivered + by_cargo + '  |> sort(columns: ["_value"], desc: true)\n  |> limit(n: 1)\n'
            '  |> keep(columns: ["cargo"])\n',
            "The cargo with the most units delivered in the last finished quarter.", text_field="cargo")
-    d.stat("Waiting at stations", 9, latest("openttd_station_cargo", ["waiting"]) + "  |> sum()\n",
+    d.stat("Waiting at stations", 9, latest(STATION_CARGO, ["waiting"]) + "  |> sum()\n",
            "Units of all cargo waiting at stations.", unit="short", no_value="0")
     d.stat("Fleet capacity", 12, latest(VEH, ["capacity"]) + "  |> sum()\n",
            "Total capacity of all vehicles.", unit="short", no_value="0")
@@ -1052,26 +1218,26 @@ def cargo():
 
     d.bars("Delivered last quarter", 0, 3, 7, 10,
            delivered + by_cargo + '  |> sort(columns: ["_value"], desc: true)\n'
-           '  |> map(fn: (r) => ({cargo: r.cargo, "Delivered": r._value}))\n',
+           f'  |> map(fn: (r) => ({{cargo: r.cargo, {quoted("Delivered")}: r._value}}))\n',
            "Units of each cargo delivered in the last finished quarter.", "cargo", unit="short", minimum=0)
     d.timeseries(
         "Delivered per quarter", 7, 3, 9, 10,
-        source("openttd_company_cargo", ["delivered_last_quarter"]) + WINDOW
+        source(COMPANY_CARGO, ["delivered_last_quarter"]) + WINDOW
         + '  |> group(columns: ["_time", "cargo"])\n  |> sum()\n' + wide("cargo"),
         "Units delivered in the last finished quarter at each snapshot, stacked by cargo.",
         unit="short", stacked=True, minimum=0)
     d.bars("Share of production carried", 16, 3, 8, 10,
            on_map + '  |> group(columns: ["cargo", "_field"])\n  |> sum()\n  |> group()\n'
            '  |> pivot(rowKey: ["cargo"], columnKey: ["_field"], valueColumn: "_value")\n'
-           f'  |> map(fn: (r) => ({{cargo: r.cargo, "Carried": {carried}}}))\n'
-           '  |> sort(columns: ["Carried"], desc: true)\n',
+           f'  |> map(fn: (r) => ({{cargo: {cargo_of()}, {quoted("Carried")}: {carried}}}))\n'
+           f'  |> sort(columns: [{quoted("Carried")}], desc: true)\n',
            "How much of what the whole map produced was carried away in the last twelve months, per cargo. "
            "A short bar is a market nobody has taken yet.", "cargo", unit="percentunit", minimum=0, maximum=1)
 
     d.bars("Fleet capacity by cargo", 0, 13, 6, 9,
            latest(VEH, ["capacity"], ' and r.cargo != "None"') + by_cargo
            + '  |> sort(columns: ["_value"], desc: true)\n'
-             '  |> map(fn: (r) => ({cargo: r.cargo, "Capacity": r._value}))\n',
+             f'  |> map(fn: (r) => ({{cargo: r.cargo, {quoted("Capacity")}: r._value}}))\n',
            "Capacity of all vehicles, by the cargo they are fitted for.", "cargo", unit="short", minimum=0)
     d.timeseries(
         "Share of production carried over time", 6, 13, 6, 9,
@@ -1108,7 +1274,8 @@ def cargo():
           '  |> group(columns: ["cargo", "metric"])\n  |> sum()\n  |> group()\n'
           '  |> pivot(rowKey: ["cargo"], columnKey: ["metric"], valueColumn: "_value")\n'
           "  |> map(fn: (r) => ({r with share: if exists r.produced and r.produced > 0 then float(v: r.carried) / float(v: r.produced) else 0.0}))\n"
-          '  |> sort(columns: ["produced"], desc: true)\n',
+          '  |> sort(columns: ["produced"], desc: true)\n'
+        + ("" if LANG == "en" else f"  |> map(fn: (r) => ({{r with cargo: {cargo_of()}}}))\n"),
         "Per cargo: what the map produced and how much of it was carried in the last twelve months, what "
         "waits at stations now, what the fleet can hold and what was delivered in the last finished quarter.",
         [("cargo", "Cargo", None, None), ("produced", "Produced / year", "short", width(130)),
@@ -1196,7 +1363,7 @@ def company():
     d.bars("Lowest local authority ratings", 16, 13, 8, 9,
            latest("openttd_town_rating", ["rating"])
            + '  |> sort(columns: ["_value"])\n  |> limit(n: 10)\n'
-             '  |> map(fn: (r) => ({town: r.town, "Rating": r._value}))\n',
+             f'  |> map(fn: (r) => ({{town: r.town, {quoted("Rating")}: r._value}}))\n',
            "The ten towns that like the company least, on the game's scale from -1000 to 1000. At -200 or "
            "below (red) the local authority refuses new stations. Needs the savegame reader.",
            "town", unit="none", minimum=-1000, maximum=1000,
@@ -1214,7 +1381,7 @@ def server():
         "The server itself: game clock and speed, who is online, how long people played, and the size of "
         "the savegame.", ["nocompany"], refresh="15s")
 
-    d.stat("Game date", 0, GAME_DATE, "Current in-game date.", text_field="date")
+    d.stat("Game date", 0, game_date(), "Current in-game date.", text_field="date")
     d.stat("Game speed", 3, GAME_SPEED, SPEED_HELP, unit="suffix: d/min", decimals=0, time_from="3m",
            mappings=PAUSED)
     d.stat("Online now", 6, game_series("clients"), "Connected clients, including spectators.", sparkline=True)
@@ -1239,7 +1406,8 @@ def server():
     d.timeseries(
         "Players and spectators", 0, 3, 8, 10,
         source(GAME, ["players", "spectators"], company=False) + WINDOW
-        + '  |> map(fn: (r) => ({_time: r._time, kind: if r._field == "players" then "Playing" else "Watching", _value: r._value}))\n'
+        + f'  |> map(fn: (r) => ({{_time: r._time, kind: if r._field == "players" then {quoted("Playing")}'
+          f' else {quoted("Watching")}, _value: r._value}}))\n'
         + wide("kind"),
         "Connected clients: those in a company and those only watching.", unit="none", stacked=True,
         points=False, colors={"Playing": BLUE, "Watching": ORANGE}, minimum=0, decimals=0)
@@ -1253,7 +1421,7 @@ def server():
     d.timeseries(
         "Game year", 16, 3, 8, 10,
         source(GAME, ["game_date"], company=False) + WINDOW
-        + '  |> map(fn: (r) => ({_time: r._time, "Year": float(v: r._value) / 365.2425}))\n',
+        + f'  |> map(fn: (r) => ({{_time: r._time, {quoted("Year")}: float(v: r._value) / 365.2425}}))\n',
         "The in-game date over real time. Flat stretches are pauses.", unit="none", decimals=1, smooth=True,
         colors={"Year": BLUE}, legend=False)
 
@@ -1269,7 +1437,8 @@ def server():
     d.timeseries(
         "Vehicles, lines and stations", x, 13, w, 9,
         source(SAVE, ["vehicles", "lines", "stations"], company=False) + WINDOW
-        + '  |> map(fn: (r) => ({_time: r._time, kind: if r._field == "vehicles" then "Vehicles" else if r._field == "lines" then "Lines" else "Stations", _value: r._value}))\n'
+        + f'  |> map(fn: (r) => ({{_time: r._time, kind: if r._field == "vehicles" then {quoted("Vehicles")}'
+          f' else if r._field == "lines" then {quoted("Lines")} else {quoted("Stations")}, _value: r._value}}))\n'
         + wide("kind"),
         "What the savegame holds at each snapshot.", unit="none", minimum=0,
         colors={"Vehicles": BLUE, "Lines": ORANGE, "Stations": GREEN})
@@ -1296,7 +1465,7 @@ def acceptance():
         "Which town accepts which cargo, through its houses or through an industry that belongs to it, and "
         "how much was delivered there. Houses are read from the map in the savegame. Needs the savegame "
         "reader (OTTD_SAVE_DIR, and OTTD_NEWGRF_DIR when the game uses a house NewGRF).",
-        ["nocompany", "acceptance"])
+        ["nocompany", "acargo", "kind", "minpop", "town"])
     fields = ["acceptance", "count", "delivered_last_month", "delivered_year", "population"]
     keys = ["town", "town_id", "cargo", "kind", "acceptor"]
     # One row per town, cargo and acceptor that really takes the cargo.
@@ -1329,7 +1498,7 @@ def acceptance():
              "      fn: (r, accumulator) => ({\n"
              "          served: if r.delivered > 0 then accumulator.served + 1 else accumulator.served,\n"
              "          total: accumulator.total + 1,\n      }),\n  )\n"
-             '  |> map(fn: (r) => ({text: string(v: r.served) + " of " + string(v: r.total)}))\n',
+             f"  |> map(fn: (r) => ({{text: string(v: r.served) + {quoted(' of ')} + string(v: r.total)}}))\n",
            "Listed towns that received one of the selected cargoes in the last twelve months.",
            text_field="text")
     d.stat("Largest without delivery", 15,
@@ -1362,23 +1531,23 @@ def acceptance():
           fieldConfig={"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"},
                                                "filterable": True}},
                        "overrides": [
-                           {"matcher": {"id": "byName", "options": "Town"}, "properties": width(170)},
-                           {"matcher": {"id": "byName", "options": "Population"},
+                           {"matcher": {"id": "byName", "options": L("Town")}, "properties": width(170)},
+                           {"matcher": {"id": "byName", "options": L("Population")},
                             "properties": [{"id": "unit", "value": "locale"}] + width(105)}]},
           options={"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
           transformations=[{"id": "organize", "options": {
               "excludeByName": {"town_id": True}, "includeByName": {},
               "indexByName": {"town": 0, "population": 1},
-              "renameByName": {"town": "Town", "population": "Population"}}}])
+              "renameByName": {"town": L("Town"), "population": L("Population")}}}])
 
     d.bars("Towns accepting each cargo", 14, 3, 10, 7,
            base + '  |> group(columns: ["cargo", "kind"])\n  |> unique(column: "town_id")\n'
            '  |> count(column: "acceptance")\n  |> group()\n'
            '  |> pivot(rowKey: ["cargo"], columnKey: ["kind"], valueColumn: "acceptance")\n'
            "  |> map(fn: (r) => ({cargo: r.cargo,\n"
-           "      Houses: if exists r.houses then r.houses else 0,\n"
-           "      Industries: if exists r.industry then r.industry else 0}))\n"
-           '  |> sort(columns: ["Houses", "Industries"], desc: true)\n',
+           f"      {quoted('Houses')}: if exists r.houses then r.houses else 0,\n"
+           f"      {quoted('Industries')}: if exists r.industry then r.industry else 0}}))\n"
+           f"  |> sort(columns: [{quoted('Houses')}, {quoted('Industries')}], desc: true)\n",
            "Number of listed towns that accept each cargo through their houses, and through an industry.",
            "cargo", minimum=0, legend=True, colors={"Houses": BLUE, "Industries": ORANGE})
     d.table(
@@ -1397,10 +1566,11 @@ def acceptance():
 DASHBOARDS = (overview, lines, stations, finances, fleet, opportunities, cargo, acceptance, company, server)
 
 
-def build_all(out: Path, single: bool) -> list[str]:
-    global SINGLE
-    SINGLE = single
-    out.mkdir(exist_ok=True)
+def build_all(out: Path, single: bool, lang: str = "en") -> list[str]:
+    """Write every dashboard of one variant into ``out``."""
+    global SINGLE, LANG
+    SINGLE, LANG = single, lang
+    out.mkdir(parents=True, exist_ok=True)
     written = []
     for make in DASHBOARDS:
         dashboard = make()
@@ -1408,7 +1578,8 @@ def build_all(out: Path, single: bool) -> list[str]:
         assert height == 22, f"{dashboard.name}: {height} grid units, expected 22"
         path = out / f"{dashboard.name}.json"
         path.write_text(json.dumps(dashboard.build(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        written.append(f"{path.relative_to(out.parent if single else out)}: {len(dashboard.panels)} panels")
+        written.append(f"{out.name}/{path.name}: {len(dashboard.panels)} panels")
+    SINGLE, LANG = False, "en"
     return written
 
 
@@ -1445,11 +1616,18 @@ def main() -> None:
                                        'for example "currency:financial:Kč:suffix" for unabbreviated amounts')
     args = parser.parse_args()
     set_currency(args.currency, args.rate, args.unit)
-    here = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parent
     print(f"Money in {args.currency.upper()}: pounds x {RATE}, Grafana unit {MONEY}")
-    for line in build_all(here, single=False) + build_all(here / "single-company", single=True):
-        print(line)
-    print(convert_handmade(here / "openttd-metrics.json"))
+    for folder, single, lang in VARIANTS:
+        for line in build_all(root / folder, single, lang):
+            print(line)
+    print(convert_handmade(root / VARIANTS[0][0] / "openttd-metrics.json"))
+    for lang, module in LANGUAGES.items():
+        if MISSING.get(lang):
+            raise SystemExit(f"No {lang} text for:\n" + "\n".join(f"  {t!r}" for t in sorted(MISSING[lang])))
+        unused = sorted(set(module.TEXT) - USED.get(lang, set()))
+        if unused:
+            raise SystemExit(f"{lang} texts nothing uses:\n" + "\n".join(f"  {t!r}" for t in unused))
 
 
 if __name__ == "__main__":

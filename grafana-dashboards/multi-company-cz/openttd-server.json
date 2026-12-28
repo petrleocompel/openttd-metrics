@@ -1,10 +1,10 @@
 {
-  "uid": "openttd-server",
+  "uid": "openttd-server-cs",
   "title": "OpenTTD Server",
   "tags": [
-    "openttd"
+    "openttd-cs"
   ],
-  "description": "The server itself: game clock and speed, who is online, how long people played, and the size of the savegame.",
+  "description": "Samotný server: herní čas a rychlost, kdo je online, jak dlouho se hrálo a velikost uložené hry.",
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
@@ -32,7 +32,7 @@
       "type": "dashboards",
       "title": "OpenTTD",
       "tags": [
-        "openttd"
+        "openttd-cs"
       ],
       "asDropdown": false,
       "includeVars": true,
@@ -45,7 +45,7 @@
     "list": [
       {
         "name": "datasource",
-        "label": "Data source",
+        "label": "Zdroj dat",
         "type": "datasource",
         "query": "influxdb",
         "current": {},
@@ -57,21 +57,21 @@
       },
       {
         "name": "game",
-        "label": "Game",
+        "label": "Hra",
         "type": "query",
         "datasource": {
           "type": "influxdb",
           "uid": "${datasource}"
         },
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "current": {},
         "hide": 0,
         "includeAll": false,
         "multi": false,
         "options": [],
         "refresh": 2,
-        "sort": 1
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "current": {}
       }
     ]
   },
@@ -79,8 +79,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Game date",
-      "description": "Current in-game date.",
+      "title": "Herní datum",
+      "description": "Aktuální datum ve hře.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -98,7 +98,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "months = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_year\" or r._field == \"game_month\" or r._field == \"game_day\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, date: string(v: r.game_day) + \" \" + months[r.game_month - 1] + \" \" + string(v: r.game_year)}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_year\" or r._field == \"game_month\" or r._field == \"game_day\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, date: string(v: r.game_day) + \". \" + string(v: r.game_month) + \". \" + string(v: r.game_year)}))\n"
         }
       ],
       "fieldConfig": {
@@ -139,8 +139,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Game speed",
-      "description": "In-game days per real minute over the last two polls. Normal speed is about 27; 0 means the game is paused (a dedicated server pauses while nobody is connected).",
+      "title": "Rychlost hry",
+      "description": "Herní dny za skutečnou minutu z posledních dvou měření. Běžná rychlost je asi 27; 0 znamená, že je hra pozastavená (dedikovaný server se pozastaví, když není nikdo připojen).",
       "gridPos": {
         "x": 3,
         "y": 0,
@@ -165,13 +165,13 @@
       "hideTimeOverride": true,
       "fieldConfig": {
         "defaults": {
-          "unit": "suffix: d/min",
+          "unit": "suffix: dní/min",
           "mappings": [
             {
               "type": "value",
               "options": {
                 "0": {
-                  "text": "Paused",
+                  "text": "Pozastaveno",
                   "index": 0
                 }
               }
@@ -212,8 +212,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Online now",
-      "description": "Connected clients, including spectators.",
+      "title": "Online teď",
+      "description": "Připojení klienti včetně diváků.",
       "gridPos": {
         "x": 6,
         "y": 0,
@@ -272,8 +272,8 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Play time",
-      "description": "Time with at least one client connected, within the selected time range.",
+      "title": "Doba hraní",
+      "description": "Doba, kdy byl připojen alespoň jeden klient, ve zvoleném časovém období.",
       "gridPos": {
         "x": 9,
         "y": 0,
@@ -333,8 +333,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Game time passed",
-      "description": "In-game years that passed within the selected time range.",
+      "title": "Uplynulý herní čas",
+      "description": "Herní roky, které uplynuly ve zvoleném časovém období.",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -357,7 +357,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "suffix: yr",
+          "unit": "suffix: roku",
           "mappings": [],
           "color": {
             "mode": "fixed",
@@ -394,8 +394,8 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Bridge data age",
-      "description": "Time since the bridge last heard from the admin port. A growing value means the bridge or the game server is down.",
+      "title": "Stáří dat z bridge",
+      "description": "Doba od poslední zprávy z admin portu. Rostoucí hodnota znamená, že neběží bridge nebo herní server.",
       "gridPos": {
         "x": 15,
         "y": 0,
@@ -442,7 +442,7 @@
             ]
           },
           "decimals": 0,
-          "noValue": "No data"
+          "noValue": "Žádná data"
         },
         "overrides": []
       },
@@ -464,8 +464,8 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Snapshot age",
-      "description": "Age of the savegame this dashboard shows. The bridge reads every autosave the server writes (every 10 minutes by default); the server does not save while it is paused.",
+      "title": "Stáří snímku",
+      "description": "Stáří uložené hry, kterou tento dashboard zobrazuje. Bridge čte každé automatické uložení serveru (ve výchozím nastavení každých 10 minut); pozastavený server neukládá.",
       "gridPos": {
         "x": 18,
         "y": 0,
@@ -512,7 +512,7 @@
             ]
           },
           "decimals": 0,
-          "noValue": "No snapshot"
+          "noValue": "Žádný snímek"
         },
         "overrides": []
       },
@@ -534,8 +534,8 @@
     {
       "id": 8,
       "type": "stat",
-      "title": "Savegame size",
-      "description": "Size of the newest savegame on disk.",
+      "title": "Velikost uložené hry",
+      "description": "Velikost nejnovější uložené hry na disku.",
       "gridPos": {
         "x": 21,
         "y": 0,
@@ -574,7 +574,7 @@
             ]
           },
           "decimals": 1,
-          "noValue": "No snapshot"
+          "noValue": "Žádný snímek"
         },
         "overrides": []
       },
@@ -596,8 +596,8 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Players and spectators",
-      "description": "Connected clients: those in a company and those only watching.",
+      "title": "Hráči a diváci",
+      "description": "Připojení klienti: ti, kteří hrají za firmu, a ti, kteří se jen dívají.",
       "gridPos": {
         "x": 0,
         "y": 3,
@@ -615,7 +615,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"players\" or r._field == \"spectators\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, kind: if r._field == \"players\" then \"Playing\" else \"Watching\", _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"players\" or r._field == \"spectators\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, kind: if r._field == \"players\" then \"Hrají\" else \"Dívají se\", _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -646,7 +646,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Playing"
+              "options": "Hrají"
             },
             "properties": [
               {
@@ -661,7 +661,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Watching"
+              "options": "Dívají se"
             },
             "properties": [
               {
@@ -691,8 +691,8 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Game speed",
-      "description": "In-game days per real minute. About 27 at normal speed, 0 while paused, lower when the server cannot keep up.",
+      "title": "Rychlost hry",
+      "description": "Herní dny za skutečnou minutu. Asi 27 při běžné rychlosti, 0 při pozastavení, méně, když server nestíhá.",
       "gridPos": {
         "x": 8,
         "y": 3,
@@ -710,7 +710,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> derivative(unit: 1m, nonNegative: true)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Days per minute\": r._value}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> derivative(unit: 1m, nonNegative: true)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Dní za minutu\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -740,7 +740,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Days per minute"
+              "options": "Dní za minutu"
             },
             "properties": [
               {
@@ -770,8 +770,8 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Game year",
-      "description": "The in-game date over real time. Flat stretches are pauses.",
+      "title": "Herní rok",
+      "description": "Herní datum ve skutečném čase. Rovné úseky jsou pozastavení.",
       "gridPos": {
         "x": 16,
         "y": 3,
@@ -789,7 +789,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Year\": float(v: r._value) / 365.2425}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r.game == \"${game}\" and (r._field == \"game_date\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Rok\": float(v: r._value) / 365.2425}))\n"
         }
       ],
       "fieldConfig": {
@@ -819,7 +819,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Year"
+              "options": "Rok"
             },
             "properties": [
               {
@@ -849,8 +849,8 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Players per company",
-      "description": "Connected clients playing as each company.",
+      "title": "Hráči podle firem",
+      "description": "Připojení klienti hrající za jednotlivé firmy.",
       "gridPos": {
         "x": 0,
         "y": 13,
@@ -913,8 +913,8 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Vehicles, lines and stations",
-      "description": "What the savegame holds at each snapshot.",
+      "title": "Vozidla, linky a stanice",
+      "description": "Co uložená hra obsahuje v každém snímku.",
       "gridPos": {
         "x": 6,
         "y": 13,
@@ -932,7 +932,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"lines\" or r._field == \"stations\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, kind: if r._field == \"vehicles\" then \"Vehicles\" else if r._field == \"lines\" then \"Lines\" else \"Stations\", _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"lines\" or r._field == \"stations\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, kind: if r._field == \"vehicles\" then \"Vozidla\" else if r._field == \"lines\" then \"Linky\" else \"Stanice\", _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -962,7 +962,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Vehicles"
+              "options": "Vozidla"
             },
             "properties": [
               {
@@ -977,7 +977,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Lines"
+              "options": "Linky"
             },
             "properties": [
               {
@@ -992,7 +992,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Stations"
+              "options": "Stanice"
             },
             "properties": [
               {
@@ -1022,8 +1022,8 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Savegame size",
-      "description": "Size of each savegame the bridge read. It grows with the network.",
+      "title": "Velikost uložené hry",
+      "description": "Velikost každé uložené hry, kterou bridge přečetl. Roste s dopravní sítí.",
       "gridPos": {
         "x": 12,
         "y": 13,
@@ -1041,7 +1041,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"file_size\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Size\": r._value}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"file_size\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Velikost\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -1071,7 +1071,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Size"
+              "options": "Velikost"
             },
             "properties": [
               {
@@ -1101,8 +1101,8 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Time to read a savegame",
-      "description": "How long the bridge needed to decompress and read each savegame.",
+      "title": "Doba čtení uložené hry",
+      "description": "Jak dlouho bridge potřeboval na rozbalení a přečtení každé uložené hry.",
       "gridPos": {
         "x": 18,
         "y": 13,
@@ -1120,7 +1120,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"parse_ms\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Read time\": r._value}))\n"
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"parse_ms\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, \"Doba čtení\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -1150,7 +1150,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Read time"
+              "options": "Doba čtení"
             },
             "properties": [
               {

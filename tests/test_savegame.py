@@ -185,7 +185,7 @@ def sample_save() -> bytes:
         }),
         table("CAPA", CAPA, {0: {"count": 40}, 1: {"count": 2}, 2: {"count": 300}, 3: {"count": 7}}),
         table("STNN", STNN, {
-            0: {"facilities": 1, "normal": [{"base": [{"town": 1, "string_id": 0x6007, "owner": 0}],
+            0: {"facilities": 0x0d, "normal": [{"base": [{"town": 1, "string_id": 0x6007, "owner": 0}],
                                              "goods": goods}]},
             1: {"facilities": 1, "normal": [{"base": [{"town": 3, "name": "Coal, Inc = Pit", "owner": 0}],
                                              "goods": [{} for _ in range(12)]}]},
@@ -338,6 +338,10 @@ def test_stations_and_waiting_cargo(save_path):
     assert cargo["Passengers"].days_since_pickup == 10
     assert (cargo["Coal"].waiting, cargo["Coal"].rating) == (305, 20)
     assert stations["Coal, Inc = Pit"].cargo == []
+    # What the station consists of, in a fixed order, and the town it belongs to.
+    assert stations["Alpha North"].facilities == ("train", "bus", "airport")
+    assert stations["Coal, Inc = Pit"].facilities == ("train",)
+    assert (stations["Alpha North"].town, stations["Coal, Inc = Pit"].town) == ("Alpha", "Gamma")
 
 
 def test_finances(save_path):
@@ -719,7 +723,10 @@ def test_line_protocol(save_path):
     assert "vehicles=2i" in road and "profit_last_year=698i" in road and "vehicles_losing=1i" in road
 
     assert by_measurement["openttd_station"][0].endswith(
-        "station=Alpha\\ North waiting=347i,cargo_types=2i,rating_min=20i,rating_avg=60i 1700000000")
+        "station=Alpha\\ North,facilities=train+bus+airport,town=Alpha "
+        "waiting=347i,cargo_types=2i,rating_min=20i,rating_avg=60i 1700000000")
+    assert all(",station=Alpha\\ North,facilities=train+bus+airport,town=Alpha,cargo=" in line
+               for line in by_measurement["openttd_station_cargo"])
     assert ("openttd_company_expenses,game=my\\ game,company_id=0,company_name=Admin\\ Name,"
             "category=train_revenue this_year=8i,last_year=108i 1700000000") in lines
     assert ("openttd_company_cargo,game=my\\ game,company_id=0,company_name=Admin\\ Name,"

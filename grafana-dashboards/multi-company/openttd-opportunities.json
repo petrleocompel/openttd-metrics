@@ -63,15 +63,15 @@
           "type": "influxdb",
           "uid": "${datasource}"
         },
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "current": {},
         "hide": 0,
         "includeAll": false,
         "multi": false,
         "options": [],
         "refresh": 2,
-        "sort": 1
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "current": {}
       },
       {
         "name": "icargo",
@@ -81,6 +81,12 @@
           "type": "influxdb",
           "uid": "${datasource}"
         },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
         "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")",
         "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")",
         "current": {
@@ -92,13 +98,53 @@
             "$__all"
           ]
         },
+        "allValue": ".*"
+      },
+      {
+        "name": "itype",
+        "label": "Industry type",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
         "hide": 0,
         "includeAll": true,
         "multi": true,
         "options": [],
         "refresh": 2,
         "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"industry_type\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"industry_type\", predicate: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
         "allValue": ".*"
+      },
+      {
+        "name": "town",
+        "label": "Town name contains",
+        "type": "textbox",
+        "hide": 0,
+        "query": "",
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
       }
     ]
   },
@@ -125,7 +171,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\")\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {served: 0, total: 0},\n      fn: (r, accumulator) => ({\n          served: if r.transported_year > 0 then accumulator.served + 1 else accumulator.served,\n          total: accumulator.total + 1,\n      }),\n  )\n  |> map(fn: (r) => ({text: string(v: r.served) + \" of \" + string(v: r.total)}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {served: 0, total: 0},\n      fn: (r, accumulator) => ({\n          served: if r.transported_year > 0 then accumulator.served + 1 else accumulator.served,\n          total: accumulator.total + 1,\n      }),\n  )\n  |> map(fn: (r) => ({text: string(v: r.served) + \" of \" + string(v: r.total)}))\n"
         }
       ],
       "fieldConfig": {
@@ -185,7 +231,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\")\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {produced: 0, transported: 0},\n      fn: (r, accumulator) => ({\n          produced: accumulator.produced + r.produced_year,\n          transported: accumulator.transported + r.transported_year,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.produced > 0 then float(v: r.transported) / float(v: r.produced) else 0.0}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {produced: 0, transported: 0},\n      fn: (r, accumulator) => ({\n          produced: accumulator.produced + r.produced_year,\n          transported: accumulator.transported + r.transported_year,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.produced > 0 then float(v: r.transported) / float(v: r.produced) else 0.0}))\n"
         }
       ],
       "fieldConfig": {
@@ -246,7 +292,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\")\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -307,7 +353,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group(columns: [\"industry_id\"])\n  |> reduce(identity: {transported_year: 0}, fn: (r, accumulator) => ({transported_year: accumulator.transported_year + r.transported_year}))\n  |> group()\n  |> reduce(\n      identity: {served: 0, total: 0},\n      fn: (r, accumulator) => ({\n          served: if r.transported_year > 0 then accumulator.served + 1 else accumulator.served,\n          total: accumulator.total + 1,\n      }),\n  )\n  |> map(fn: (r) => ({text: string(v: r.served) + \" of \" + string(v: r.total)}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group(columns: [\"industry_id\"])\n  |> reduce(identity: {transported_year: 0}, fn: (r, accumulator) => ({transported_year: accumulator.transported_year + r.transported_year}))\n  |> group()\n  |> reduce(\n      identity: {served: 0, total: 0},\n      fn: (r, accumulator) => ({\n          served: if r.transported_year > 0 then accumulator.served + 1 else accumulator.served,\n          total: accumulator.total + 1,\n      }),\n  )\n  |> map(fn: (r) => ({text: string(v: r.served) + \" of \" + string(v: r.total)}))\n"
         }
       ],
       "fieldConfig": {
@@ -367,7 +413,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {produced: 0, transported: 0},\n      fn: (r, accumulator) => ({\n          produced: accumulator.produced + r.produced_year,\n          transported: accumulator.transported + r.transported_year,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.produced > 0 then float(v: r.transported) / float(v: r.produced) else 0.0}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> reduce(\n      identity: {produced: 0, transported: 0},\n      fn: (r, accumulator) => ({\n          produced: accumulator.produced + r.produced_year,\n          transported: accumulator.transported + r.transported_year,\n      }),\n  )\n  |> map(fn: (r) => ({_value: if r.produced > 0 then float(v: r.transported) / float(v: r.produced) else 0.0}))\n"
         }
       ],
       "fieldConfig": {
@@ -428,7 +474,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sum()\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sum()\n"
         }
       ],
       "fieldConfig": {
@@ -489,7 +535,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\")\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"town\"])\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"town\"])\n"
         }
       ],
       "fieldConfig": {
@@ -619,7 +665,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\")\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({town: r.town, \"Passengers per year\": r.produced_year}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({town: r.town, \"Passengers per year\": r.produced_year}))\n"
         }
       ],
       "fieldConfig": {
@@ -696,7 +742,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\")\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({town: r.town, \"Left behind per year\": r._value}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo == \"Passengers\" and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({town: r.town, \"Left behind per year\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -773,7 +819,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and (r.cargo == \"Passengers\" or r.cargo == \"Mail\"))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({town: r.town, town_id: r.town_id, key: r.cargo + \"_\" + r._field, _value: r._value}))\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"key\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with\n      share: if r.Passengers_produced_year > 0 then float(v: r.Passengers_transported_year) / float(v: r.Passengers_produced_year) else 0.0,\n      left: r.Passengers_produced_year - r.Passengers_transported_year,\n      mail_share: if exists r.Mail_produced_year and r.Mail_produced_year > 0 then float(v: r.Mail_transported_year) / float(v: r.Mail_produced_year) else 0.0,\n  }))\n  |> sort(columns: [\"Passengers_produced_year\"], desc: true)\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and (r.cargo == \"Passengers\" or r.cargo == \"Mail\") and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({town: r.town, town_id: r.town_id, key: r.cargo + \"_\" + r._field, _value: r._value}))\n  |> pivot(rowKey: [\"town\", \"town_id\"], columnKey: [\"key\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with\n      share: if r.Passengers_produced_year > 0 then float(v: r.Passengers_transported_year) / float(v: r.Passengers_produced_year) else 0.0,\n      left: r.Passengers_produced_year - r.Passengers_transported_year,\n      mail_share: if exists r.Mail_produced_year and r.Mail_produced_year > 0 then float(v: r.Mail_transported_year) / float(v: r.Mail_produced_year) else 0.0,\n  }))\n  |> sort(columns: [\"Passengers_produced_year\"], desc: true)\n"
         }
       ],
       "fieldConfig": {
@@ -984,7 +1030,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.industry + \" · \" + r.cargo, \"Produced per year\": r.produced_year}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year == 0)\n  |> sort(columns: [\"produced_year\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.industry + \" · \" + r.cargo, \"Produced per year\": r.produced_year}))\n"
         }
       ],
       "fieldConfig": {
@@ -1061,7 +1107,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.industry + \" · \" + r.cargo, \"Left behind per year\": r._value}))\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.transported_year > 0)\n  |> map(fn: (r) => ({r with _value: r.produced_year - r.transported_year}))\n  |> sort(columns: [\"_value\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.industry + \" · \" + r.cargo, \"Left behind per year\": r._value}))\n"
         }
       ],
       "fieldConfig": {
@@ -1138,7 +1184,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with\n      share: if r.produced_year > 0 then float(v: r.transported_year) / float(v: r.produced_year) else 0.0,\n      left: r.produced_year - r.transported_year,\n  }))\n  |> sort(columns: [\"produced_year\"], desc: true)\n"
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\" or r._field == \"transported_year\") and r.cargo =~ /^(${icargo:regex})$/ and r.industry_type =~ /^(${itype:regex})$/ and r.industry =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with\n      share: if r.produced_year > 0 then float(v: r.transported_year) / float(v: r.produced_year) else 0.0,\n      left: r.produced_year - r.transported_year,\n  }))\n  |> sort(columns: [\"produced_year\"], desc: true)\n"
         }
       ],
       "fieldConfig": {

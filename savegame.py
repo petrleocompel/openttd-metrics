@@ -639,6 +639,9 @@ _OT_IMPLICIT = 8
 _DEFAULT_GROUP_MIN = 0xFFFD  # ALL_GROUP, DEFAULT_GROUP, INVALID_GROUP
 
 _FACIL_WAYPOINT = 1 << 7
+#: What a station consists of (StationFacility in station_type.h): bit -> tag word.
+STATION_FACILITIES = ((1 << 0, "train"), (1 << 1, "lorry"), (1 << 2, "bus"),
+                      (1 << 3, "airport"), (1 << 4, "dock"))
 _GES_RATING = 1 << 1  # cargo has been picked up here, so it has a rating
 
 _MAX_COMPANIES = 15
@@ -770,6 +773,9 @@ class StationCargo:
 class Station:
     company: int
     name: str
+    #: The parts the station has, of "train", "lorry", "bus", "airport" and "dock".
+    facilities: tuple[str, ...] = ()
+    town: str = ""
     cargo: list[StationCargo] = field(default_factory=list)
 
 
@@ -876,7 +882,7 @@ def parse_snapshot(path: str | os.PathLike,
     _read_towns(chunks, towns, cargo_names, snap)
     _read_houses(chunks, newgrfs, snap)
     _read_industries(chunks, towns, cargo_names, snap)
-    _read_stations(chunks, stations, packets, cargo_names, snap)
+    _read_stations(chunks, stations, towns, packets, cargo_names, snap)
     _read_vehicles(chunks, stations, packets, cargo_names, snap)
     _read_finances(chunks, cargo_names, snap)
     return snap
@@ -1161,11 +1167,15 @@ def _station_base(row: dict) -> Optional[dict]:
     return None
 
 
-def _read_stations(chunks, names, packets, cargo_name, snap: Snapshot) -> None:
+def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot) -> None:
     for index, row in chunks["STNN"].items():
         for normal in row.get("normal", ()):
             base = (normal.get("base") or [{}])[0]
-            station = Station(company=base.get("owner", 0xFF), name=names[index])
+            bits = row.get("facilities", 0)
+            station = Station(
+                company=base.get("owner", 0xFF), name=names[index],
+                facilities=tuple(word for bit, word in STATION_FACILITIES if bits & bit),
+                town=towns.get(base.get("town", 0) - 1, ""))
             for cargo_id, goods in enumerate(normal.get("goods", ())):
                 waiting = goods.get("cargo.reserved_count", 0)
                 for bucket in goods.get("cargo", ()):
@@ -1367,7 +1377,10 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
     for station in snap.stations:
         if not station.cargo:
             continue
-        tags = f"{company_tags(station.company)},station={_tag(station.name)}"
+        # "facilities" lists what the station has, as in "train+bus"; a station
+        # with nothing left on the map (only its sign) gets "none".
+        tags = (f"{company_tags(station.company)},station={_tag(station.name)},"
+                f"facilities={'+'.join(station.facilities) or 'none'},town={_tag(station.town)}")
         for c in station.cargo:
             out.append(
                 f"openttd_station_cargo,{tags},cargo={_tag(c.cargo)} "
