@@ -69,8 +69,8 @@
         "options": [],
         "refresh": 2,
         "sort": 1,
-        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
-        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"game\")",
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
         "current": {}
       },
       {

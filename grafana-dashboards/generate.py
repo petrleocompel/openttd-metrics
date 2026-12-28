@@ -89,6 +89,12 @@ SNAPSHOT = (
     "  |> last()\n"
     "  |> findRecord(fn: (key) => true, idx: 0))._time\n\n"
 )
+#: The games that reported anything lately. Asking for the values of the
+#: "game" tag instead would also list games whose data has been deleted, for
+#: as long as InfluxDB keeps them in its index.
+GAMES = ('from(bucket: "openttd")\n  |> range(start: -30d)\n'
+         '  |> filter(fn: (r) => r._measurement == "openttd_game" and r._field == "game_date")\n'
+         '  |> last()\n  |> group()\n  |> distinct(column: "game")')
 WINDOW = "  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n"
 ONE_ROW = ('  |> map(fn: (r) => ({r with k: "all"}))\n'
            '  |> pivot(rowKey: ["k"], columnKey: ["_field"], valueColumn: "_value")\n')
@@ -566,7 +572,7 @@ class Dashboard:
         variables = [
             {"name": "datasource", "label": L("Data source"), "type": "datasource", "query": "influxdb",
              "current": {}, "hide": 0, "includeAll": False, "multi": False, "options": [], "refresh": 1},
-            query_variable("game", "Game", tags % ("game", ""), multi=False),
+            query_variable("game", "Game", GAMES, multi=False),
         ]
         if not SINGLE and "nocompany" not in self.variables:
             variables.append(query_variable(
