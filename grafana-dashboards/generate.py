@@ -101,8 +101,9 @@ ONE_ROW = ('  |> map(fn: (r) => ({r with k: "all"}))\n'
 
 ECON, FLEET, GAME, SAVE = "openttd_company_economy", "openttd_company_fleet", "openttd_game", "openttd_savegame"
 VEH, LINE, EXP = "openttd_vehicle", "openttd_line", "openttd_company_expenses"
-#: The legs of a line: from one stop to the next, with both ends on the map.
-LEG = "openttd_line_leg"
+#: The legs of a line, from one stop to the next, and the straight pieces of
+#: the way its vehicles take, each with both ends on the map.
+LEG, PATH = "openttd_line_leg", "openttd_line_path"
 STATION_CARGO, COMPANY_CARGO = "openttd_station_cargo", "openttd_company_cargo"
 #: The fields that hold money, per measurement.
 MONEY_FIELDS = {
@@ -110,6 +111,7 @@ MONEY_FIELDS = {
     VEH: ["profit_this_year", "profit_last_year", "value"],
     LINE: ["profit_this_year", "profit_last_year", "value", "worst_vehicle_profit"],
     LEG: ["profit_this_year", "profit_last_year"],
+    PATH: ["profit_this_year", "profit_last_year"],
     EXP: ["this_year", "last_year"],
 }
 #: A vehicle younger than this many days has not had a full year to earn
@@ -216,7 +218,7 @@ def localize(measurement: str) -> str:
     if LANG == "en":
         return ""
     columns = []
-    if measurement in (VEH, LINE, LEG, STATION_CARGO, COMPANY_CARGO, IND, ACC):
+    if measurement in (VEH, LINE, LEG, PATH, STATION_CARGO, COMPANY_CARGO, IND, ACC):
         columns.append("cargo: cargoName(v: r.cargo)")
     if measurement == IND:
         # A bridge that writes English names calls an industry "<town> <type>";
@@ -458,23 +460,16 @@ class Dashboard:
     def worldmap(self, title, x, y, w, h, description, layers, overrides):
         """A map of the game world. ``layers``: dicts with ``kind`` ("markers",
         "heatmap" or "lines"), ``name``, ``query`` and the layer's ``config``,
-        bottom first; a layer without a query shows the rows of the one before.
-        ``overrides``: (field name, properties) for what the layers show.
+        bottom first. ``overrides``: (field name, properties) for what the layers show.
 
         The rows of a "lines" layer are drawn from ``LINE_ENDS`` to each other.
         Grafana has no layer for that: one transformation gives every such row
         a line as its place, and the markers layer strokes what is no point.
-        It tells nothing about a line under the pointer, though, which is why
-        such rows are also shown as markers, by a layer of their own."""
+        It tells nothing about a line under the pointer, though."""
         hidden = {"id": "custom.hideFrom", "value": {"tooltip": True, "viz": False, "legend": False}}
         point = {"mode": "coords", "latitude": "lat", "longitude": "lon"}
         start, end = ({"mode": "coords", "longitude": lon, "latitude": lat}
                       for lon, lat in (LINE_ENDS[:2], LINE_ENDS[2:]))
-        refs, queries = [], {}
-        for layer in layers:
-            if layer.get("query"):
-                queries[chr(65 + len(queries))] = layer["query"]
-            refs.append(list(queries)[-1])
         panel = self.add(
             "geomap", title, x, y, w, h, layers[0]["query"], description,
             fieldConfig={
@@ -495,16 +490,16 @@ class Dashboard:
                     "attribution": "OpenTTD", "minZoom": 0, "maxZoom": MAP_ZOOM}},
                 "layers": [{"type": "heatmap" if layer["kind"] == "heatmap" else "markers",
                             "name": L(layer["name"]), "tooltip": layer["kind"] == "markers",
-                            "filterData": {"id": "byRefId", "options": ref},
+                            "filterData": {"id": "byRefId", "options": chr(65 + i)},
                             "location": {"mode": "auto"} if layer["kind"] == "lines" else point,
-                            "config": layer["config"]} for ref, layer in zip(refs, layers)],
+                            "config": layer["config"]} for i, layer in enumerate(layers)],
                 "tooltip": {"mode": "details"}})
         if any(layer["kind"] == "lines" for layer in layers):
             # Leaves the rows of the other layers alone: they have no such columns.
             panel["transformations"] = [{"id": "spatial", "options": {
                 "action": "modify", "source": start, "modify": {"op": "lineBuilder", "target": end}}}]
-        panel["targets"] = [{"refId": ref, "datasource": DS, "query": finish(query)}
-                            for ref, query in queries.items()]
+        panel["targets"] = [{"refId": chr(65 + i), "datasource": DS, "query": finish(layer["query"])}
+                            for i, layer in enumerate(layers)]
         return panel
 
     @staticmethod
@@ -1785,14 +1780,20 @@ def world_map():
                   f" else if r.stopped > 0.0 then {quoted('Stopped')} else {quoted('Running')},\n"
                   "  }))\n")
 
+    # A line is judged as a whole and by its oldest vehicle, as the stars are.
+    line_state = ("  |> map(fn: (r) => ({r with state: if r.profit_last_year >= 0.0 then"
+                  " (if r.vehicles_losing > 0.0 then 1.0 else 2.0)"
+                  f" else if r.oldest_vehicle_days < {VEHICLE_YOUNG}.0 then 1.0 else 0.0}}))\n")
+    judged = ["profit_last_year", "vehicles_losing", "oldest_vehicle_days"]
+    line_keys = ["company_name", "vehicle_type", "line", "cargo"]
+
     def route_lines(layer=None):
-        # A line is judged as a whole and by its oldest vehicle, as the stars are.
-        state = ("if r.profit_last_year >= 0.0 then (if r.vehicles_losing > 0.0 then 1.0 else 2.0)"
-                 f" else if r.oldest_vehicle_days < {VEHICLE_YOUNG}.0 then 1.0 else 0.0")
-        return (placed(LEG, ["vehicles", "profit_last_year", "vehicles_losing", "oldest_vehicle_days"],
-                       ["company_name", "vehicle_type", "line", "cargo", "origin", "destination"],
-                       layer, TYPE, at=LINE_ENDS + POINT)
-                + f"  |> map(fn: (r) => ({{r with state: {state}}}))\n")
+        """The way every line takes, in straight pieces."""
+        return placed(PATH, judged, line_keys + ["piece"], layer, TYPE, at=LINE_ENDS) + line_state
+
+    def route_legs(layer=None):
+        """Every leg of a line, at the middle of its way."""
+        return placed(LEG, judged + ["vehicles"], line_keys + ["origin", "destination"], layer, TYPE) + line_state
 
     def columns(pairs, at=POINT):
         """Flux that names the columns the way the map's tooltip shows them."""
@@ -1859,13 +1860,14 @@ def world_map():
          "query": placed(VEH, ["capacity"], vehicle_keys, "traffic", TYPE) + columns([("Vehicles", "1.0")])},
         # Only the circle strokes a line; its width is all of the marker that shows.
         {"kind": "lines", "name": "Line routes", "config": marker("circle", None, "State", 5, 5, 1, stroke=3),
-         "query": route_lines("routes")
+         "query": route_lines("routes") + columns([("Line", "r.line"), ("State", "r.state")], LINE_ENDS)},
+        # Grafana says nothing about a line under the pointer: the dot on every leg does.
+        {"kind": "markers", "name": "Lines", "config": marker("circle", None, "State", 5, 5, 1),
+         "query": route_legs("routes")
                   + columns([("Line", "r.line"), ("From", "r.origin"), ("To", "r.destination"),
                              ("Type", "transport(v: r.vehicle_type)"), ("Cargo", "r.cargo"),
                              ("Vehicles", "r.vehicles"), ("State", "r.state"),
-                             ("Profit last year", "r.profit_last_year")], LINE_ENDS + POINT)},
-        # The dot in the middle of every leg, to point at.
-        {"kind": "markers", "name": "Lines", "config": marker("circle", None, "State", 5, 5, 1)},
+                             ("Profit last year", "r.profit_last_year")])},
         {"kind": "markers", "name": "Industries", "config": marker("triangle", "Produced per year", "Share", 5, 16),
          "query": industry_points("industries")
                   + columns([("Industry", "r.industry"), ("Cargo", "r.cargo"),
@@ -1909,11 +1911,11 @@ def world_map():
         "The game map as the newest savegame has it, with the layers chosen above. Circles are stations: "
         "the larger, the more is waiting; the colour is the worst rating. Squares are towns and triangles "
         "industries: the larger, the more they produce; red ones have nothing carried away, amber ones "
-        "less than half. Stars are vehicles, coloured by what Vehicles by says. Lines join the stops of a "
-        "line in the order of its orders, straight from one to the next: red ones lost money last year, "
-        "amber ones have a losing vehicle or are too new to judge. The heat maps show where cargo piles up "
-        "and where vehicles crowd. Point at anything for its numbers, at the dot in its middle for a line; "
-        "scroll to zoom.",
+        "less than half. Stars are vehicles, coloured by what Vehicles by says. Lines are the routes: along "
+        "the rails and roads from each stop of a line to the next, straight for ships and aircraft. Red "
+        "ones lost money last year, amber ones have a losing vehicle or are too new to judge. The heat "
+        "maps show where cargo piles up and where vehicles crowd. Point at anything for its numbers, at "
+        "the dot on a route for the line; scroll to zoom.",
         layers,
         [(L("Rating"), [unit("percent"), {"id": "min", "value": 0}, {"id": "max", "value": 100}]
           + by_steps(RATING_STEPS)),

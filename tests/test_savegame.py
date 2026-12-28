@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import routing  # noqa: E402
 import savegame as sg  # noqa: E402
 import worldmap  # noqa: E402
 
@@ -867,10 +868,77 @@ def test_lines_know_the_way_they_go(tmp_path):
         f"lon={middle[0]:.5f},lat={middle[1]:.5f} 5")
 
 
+def railway_save(size: int = 64) -> bytes:
+    """Two stations with a bend of track between them, and a third that only a ship calls at."""
+    n = size * size
+    types, m2, m5, m6 = bytearray(n), bytearray(2 * n), bytearray(n), bytearray(n)
+
+    def put(x, y, kind, value, station=None):
+        tile = y * size + x
+        types[tile], m5[tile] = kind << 4, value
+        if station is not None:
+            m2[2 * tile:2 * tile + 2] = station.to_bytes(2, "big")
+
+    def stop(name, x, y):
+        return {"facilities": 1, "normal": [{"base": [{"xy": y * size + x, "town": 1, "name": name, "owner": 0}]}]}
+
+    put(3, 5, 5, 0, station=0)                  # a platform along x
+    for x in range(4, 10):
+        put(x, 5, 1, 1)                         # track along x
+    put(10, 5, 1, 32)                           # bends towards higher y
+    for y in range(6, 9):
+        put(10, y, 1, 2)                        # track along y
+    put(10, 9, 5, 1, station=1)                 # a platform along y
+    return savegame(
+        table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}}),
+        riff("MAPT", bytes(types)), riff("MAPH", bytes(n)), riff("MAP2", bytes(m2)), riff("M3LO", bytes(n)),
+        riff("MAP5", bytes(m5)), riff("MAPE", bytes(m6)),
+        table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
+        table("CITY", CITY, {0: {"name": "Alpha"}}),
+        table("STNN", STNN, {0: stop("West", 3, 5), 1: stop("South", 10, 9), 2: stop("Quay", 30, 30)}),
+        table("ORDL", ORDL, {0: {"orders": [{"type": 1, "dest": 0}, {"type": 1, "dest": 1}]},
+                             1: {"orders": [{"type": 1, "dest": 0}, {"type": 1, "dest": 2}]}}),
+        table("VEHS", VEHS, {
+            0: vehicle("train", unitnumber=1, owner=0, orders=1, group_id=0xFFFE),
+            1: vehicle("ship", unitnumber=1, owner=0, orders=2, group_id=0xFFFE),
+            2: vehicle("train", unitnumber=2, owner=0, orders=2, group_id=0xFFFE),
+        }, sparse=True),
+    )
+
+
+def test_trains_follow_the_rails(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(railway_save())
+    snap = sg.parse_snapshot(path)
+    paths = {(line.type, line.name): [leg.path for leg in line.legs] for line in snap.lines}
+    assert paths == {
+        # Along the track, cutting the corner of the tile where it bends.
+        ("train", "West → South"): [((3.5, 5.5), (10.0, 5.5), (10.5, 6.0), (10.5, 9.5))],
+        ("ship", "West → Quay"): [((3.5, 5.5), (30.5, 30.5))],         # a ship goes straight
+        ("train", "West → Quay"): [((3.5, 5.5), (30.5, 30.5))],        # and so does a train without a way
+    }
+
+    lines = sg.snapshot_to_lines(snap, "g", "5")
+    place = snap.projection.lonlat
+    pieces = [l for l in lines if l.startswith("openttd_line_path,") and "line=West\\ →\\ South," in l]
+    assert [l.split(",piece=")[1][:4] for l in pieces] == ["0000", "0001", "0002"]
+    (lon, lat), (lon2, lat2) = place(10.0, 5.5), place(10.5, 6.0)
+    assert pieces[1].endswith(
+        "profit_this_year=0i,profit_last_year=0i,vehicles_losing=0i,oldest_vehicle_days=0i,"
+        f"from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f} 5")
+    assert len([l for l in lines if l.startswith("openttd_line_path,")]) == 5
+
+    # The dot of a leg sits half way along its way, not between its ends.
+    leg = next(l for l in lines if l.startswith("openttd_line_leg,") and "line=West\\ →\\ South," in l)
+    lon, lat = place(*routing.middle([(3.5, 5.5), (10.0, 5.5), (10.5, 6.0), (10.5, 9.5)]))
+    assert leg.endswith(f",lon={lon:.5f},lat={lat:.5f} 5")
+
+
 def test_a_save_without_a_map_has_no_legs(save_path):
     snap = sg.parse_snapshot(save_path)
     assert all(not line.legs for line in snap.lines)
-    assert not [l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_line_leg,")]
+    assert not [l for l in sg.snapshot_to_lines(snap, "g", "5")
+                if l.startswith(("openttd_line_leg,", "openttd_line_path,"))]
 
 
 # ---------------------------------------------------------------------------

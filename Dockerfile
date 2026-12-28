@@ -8,7 +8,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY bridge.py savegame.py worldmap.py ./
+COPY bridge.py savegame.py worldmap.py routing.py ./
 
 USER nobody
 

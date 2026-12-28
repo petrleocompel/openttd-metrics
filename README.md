@@ -204,8 +204,8 @@ industry NewGRF they are reported as `Cargo 3` and `Industry type 7`.
 ### Map
 
 The *OpenTTD Map* dashboard shows stations, towns, industries and vehicles where they are
-in the game, and the lines as strokes from stop to stop. Their positions come with the
-savegame metrics. The picture underneath is
+in the game, and the routes of the lines along their rails and roads. Their positions
+come with the savegame metrics. The picture underneath is
 drawn by the bridge: set `OTTD_MAP_DIR` and it writes the map of every savegame there as
 small PNG files, in the layout web maps use (`<game tag>/<zoom>/<x>/<y>.png`). Grafana
 serves whatever is below its `public` directory, so mount the same directory there:
@@ -409,19 +409,33 @@ map:
 | `tile_x`, `tile_y` | The tile, counted from the northern corner as the game does: of a station its sign, of a town its centre, of an industry its middle, of a vehicle where it was when the game was saved. |
 | `lon`, `lat` | The same place on the picture of the map, as the longitude and latitude Grafana's map panel expects. They mean nothing outside that picture; see [Map](#map). |
 
-`openttd_line_leg` says which way a line goes, for drawing it on the map. A leg is the
-straight way from one stop in the line's orders to the next, the last one leading back to
-the first. Waypoints and buoys count as stops, depots do not. A pair of stops is reported
-once per line, whichever direction the vehicles take and however many of the line's
-vehicles have it in their orders. It has the tags of `openttd_line` and `origin` and
-`destination`, the names of the two stops, and is only written when the savegame has a
-map:
+Two measurements say which way a line goes, for drawing it on the map. Both are only
+written when the savegame has a map.
+
+`openttd_line_leg` has one point for every leg: the way from one stop in the line's
+orders to the next, the last one leading back to the first. Waypoints and buoys count as
+stops, depots do not. A pair of stops is reported once per line, whichever direction the
+vehicles take and however many of the line's vehicles have it in their orders. It has the
+tags of `openttd_line` and `origin` and `destination`, the names of the two stops:
 
 | Field | Description |
 | --- | --- |
-| `from_lon`, `from_lat`, `to_lon`, `to_lat` | Both ends on the picture of the map, as `lon` and `lat` above. |
-| `lon`, `lat` | The middle of the leg, where the map puts the dot that tells about it. |
+| `from_lon`, `from_lat`, `to_lon`, `to_lat` | The two stops on the picture of the map, as `lon` and `lat` above. |
+| `lon`, `lat` | The point half way along the leg, where the map puts the dot that tells about it. |
 | `vehicles`, `profit_this_year`, `profit_last_year`, `vehicles_losing`, `oldest_vehicle_days` | The same as in `openttd_line`, repeated on every leg so that it can be coloured by them. |
+
+`openttd_line_path` has the way itself, in straight pieces: one point for every piece,
+with the tags of `openttd_line` and `piece`, a number within the line. A train's way
+follows the rails and a road vehicle's the roads, over bridges, through tunnels and
+across level crossings. It is the shortest way there is, which leaves out what the game's
+own pathfinder also weighs: signals, one-way roads, slopes and speed limits. Where no way
+is found, and for ships and aircraft, the leg is one straight piece from stop to stop. A
+stretch that several legs of a line share is reported once.
+
+| Field | Description |
+| --- | --- |
+| `from_lon`, `from_lat`, `to_lon`, `to_lat` | Both ends of the piece on the picture of the map. |
+| `profit_this_year`, `profit_last_year`, `vehicles_losing`, `oldest_vehicle_days` | The same as in `openttd_line`. |
 
 `openttd_town_acceptance`, tagged with `town`, `town_id`, `cargo`, `kind` (`houses` or
 `industry`) and `acceptor` (`Houses`, or the industry type such as `Power Station`). One
@@ -510,15 +524,23 @@ The savegame reader ([`savegame.py`](savegame.py)) runs in its own thread. Since
 12 a savegame describes its own layout: every table chunk starts with a header that
 names each field and its type. The reader decompresses the file and decodes only the
 tables it needs (vehicles, order lists, groups, stations, cargo packets, towns,
-industries and companies). Of the map it reads six of the ten byte arrays: the house
-tiles for population and acceptance, and tile type and height for the picture of the
-map. All of it takes a fraction of a second.
+industries and companies). Of the map it reads seven of the ten byte arrays: the house
+tiles for population and acceptance, tile type and height for the picture of the map,
+and the tracks, roads and stations for the routes of the lines. All of it takes a
+fraction of a second.
 
 The picture is drawn by [`worldmap.py`](worldmap.py) with the standard library alone. A
 map has a million tiles or more, so nothing is done tile by tile: tiles are classified
 with `bytes.translate`, a row of the picture is four slices of the map taken with a
 step, and the smaller zoom levels are reduced with arithmetic on integers as long as
 the picture. Drawing a 1024 x 1024 map into its 341 files takes a quarter of a second.
+
+The routes are found by [`routing.py`](routing.py), also with the standard library
+alone. It reads from a tile what the game does: which sides its pieces of track or road
+join, where a bridge or a tunnel comes out, and which station a platform or a road stop
+belongs to. From one stop to the next it searches the shortest way (A*), tile side by
+tile side, so a train cannot turn round on a junction. Only the tiles a search touches
+are looked at, which keeps a map with a few hundred legs at some hundredths of a second.
 
 ## Development
 

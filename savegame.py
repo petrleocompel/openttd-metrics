@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+import routing
 import worldmap
 
 log = logging.getLogger("metrics-bridge.savegame")
@@ -830,6 +831,9 @@ class Leg:
     #: Where both are, in tiles from the top corner of the map.
     start: tuple[float, float]
     end: tuple[float, float]
+    #: The corners of the way between them: along the rails or the roads where
+    #: one was found, otherwise only the two ends.
+    path: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass
@@ -948,7 +952,7 @@ _WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "HIDS", "MAPS", "CITY", "INDY"
                   "CAPA", "VEHS", "ORDL", "GRPS", "PLYR")
 # Tile type, m2 (the town of a house), m3, m4 and m8 (the house id); the
 # height and m5 are only used to draw the map.
-_MAP_CHUNKS = ("MAPT", "MAPH", "MAP2", "M3LO", "M3HI", "MAP5", "MAP8")
+_MAP_CHUNKS = ("MAPT", "MAPH", "MAP2", "M3LO", "M3HI", "MAP5", "MAPE", "MAP8")
 
 
 def parse_snapshot(path: str | os.PathLike,
@@ -984,8 +988,10 @@ def parse_snapshot(path: str | os.PathLike,
     _read_houses(chunks, newgrfs, snap)
     _read_industries(chunks, towns, cargo_names, snap, lang, size_x)
     _read_stations(chunks, stations, towns, packets, cargo_names, snap, size_x)
+    network = routing.Network(size_x, size_y, chunks["MAPT"], chunks["MAPH"], chunks["MAP2"],
+                              chunks["M3LO"], chunks["MAP5"], chunks["MAPE"])
     _read_vehicles(chunks, stations, packets, cargo_names, snap, lang,
-                   _station_places(chunks, size_x))
+                   _station_places(chunks, size_x), network)
     _read_finances(chunks, cargo_names, snap)
     return snap
 
@@ -1349,24 +1355,36 @@ def _route_stops(order_list: Optional[dict]) -> list[int]:
     return [dest for kind, dest in kinds if kind in (_OT_GOTO_STATION, _OT_GOTO_WAYPOINT)]
 
 
+#: What the vehicles of a line travel on, where that can be followed on the
+#: map. Ships and aircraft go straight from stop to stop.
+_WAYS = {"train": routing.RAIL, "road": routing.ROAD}
+#: How far, in tiles, the line drawn for a leg may stray from its way to save corners.
+_PATH_TOLERANCE = 0.2
+
+
 def _add_legs(line: Line, seen: set, stops: list[int], names: dict[int, str],
-              places: dict[int, tuple[float, float]]) -> None:
+              places: dict[int, tuple[float, float]],
+              network: Optional[routing.Network] = None) -> None:
     """Add the legs between ``stops`` to ``line``. Orders repeat from the top,
     so the last stop leads back to the first; a pair of stops counts once,
     whichever way round and however many of the line's order lists have it."""
     stops = [s for s in stops if s in places]
+    kind = _WAYS.get(line.type)
     for origin, destination in zip(stops, stops[1:] + stops[:1]):
         pair = frozenset((origin, destination))
         if origin == destination or pair in seen:
             continue
         seen.add(pair)
+        way = network.path(kind, origin, destination) if network and kind else None
+        path = routing.simplify(way, _PATH_TOLERANCE) if way else [places[origin], places[destination]]
         line.legs.append(Leg(names.get(origin, ""), names.get(destination, ""),
-                             places[origin], places[destination]))
+                             places[origin], places[destination], tuple(path)))
 
 
 def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
                    lang: Language = LANGUAGES["en"],
-                   places: Optional[dict[int, tuple[float, float]]] = None) -> None:
+                   places: Optional[dict[int, tuple[float, float]]] = None,
+                   network: Optional[routing.Network] = None) -> None:
     rows = chunks["VEHS"]
     commons: dict[int, dict] = {}
     for index, row in rows.items():
@@ -1457,7 +1475,8 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
                 line = lines[key] = Line(owner, VEHICLE_TYPES[vtype], v.line)
             line.stations = max(line.stations, stops)
             line.vehicles.append(v)
-            _add_legs(line, drawn.setdefault(key, set()), _route_stops(order_list), stations, places or {})
+            _add_legs(line, drawn.setdefault(key, set()), _route_stops(order_list), stations,
+                      places or {}, network)
     snap.lines = list(lines.values())
 
 
@@ -1549,15 +1568,24 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
             f"{health}{suffix}")
         if snap.projection is None:
             continue
+        place = snap.projection.lonlat
+        pieces: dict[frozenset, tuple] = {}
         for leg in line.legs:
-            place = snap.projection.lonlat
             (lon, lat), (lon2, lat2) = place(*leg.start), place(*leg.end)
-            # The map is drawn straight, so the middle of the leg is the middle of its line.
-            middle = place((leg.start[0] + leg.end[0]) / 2, (leg.start[1] + leg.end[1]) / 2)
+            path = list(leg.path) or [leg.start, leg.end]
+            middle = place(*routing.middle(path))
             out.append(
                 f"openttd_line_leg,{tags},origin={_tag(leg.origin)},destination={_tag(leg.destination)} "
                 f"vehicles={len(vs)}i,{health},from_lon={lon:.5f},from_lat={lat:.5f},"
                 f"to_lon={lon2:.5f},to_lat={lat2:.5f},lon={middle[0]:.5f},lat={middle[1]:.5f}{suffix}")
+            # Legs of one line often share a stretch; it is drawn once.
+            for corner, following in zip(path, path[1:]):
+                pieces.setdefault(frozenset((corner, following)), (corner, following))
+        for number, (corner, following) in enumerate(pieces.values()):
+            (lon, lat), (lon2, lat2) = place(*corner), place(*following)
+            out.append(
+                f"openttd_line_path,{tags},piece={number:04d} "
+                f"{health},from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f}{suffix}")
 
     for station in snap.stations:
         if not station.cargo:

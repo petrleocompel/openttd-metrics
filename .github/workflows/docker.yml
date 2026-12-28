@@ -54,7 +54,7 @@ jobs:
           tags: openttd-metrics:smoke
           cache-from: type=gha
       - name: Smoke test
-        run: docker run --rm openttd-metrics:smoke python -c "import bridge, savegame, worldmap; bridge._require_cryptography(); print(bridge.__version__)"
+        run: docker run --rm openttd-metrics:smoke python -c "import bridge, savegame, worldmap, routing; bridge._require_cryptography(); print(bridge.__version__)"
       - uses: docker/build-push-action@v6
         with:
           context: .
