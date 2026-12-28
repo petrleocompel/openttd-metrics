@@ -196,6 +196,10 @@ show the **newest snapshot inside the selected time range**: they first look up 
 that were sold and stations that were removed therefore disappear with the next save
 instead of lingering until they fall out of the time range.
 
+The Map dashboard puts thousands of series on one panel, and Flux is slow at handling
+that many small tables one by one. Its queries therefore read nothing but the moment of
+the newest snapshot and make one row of every series before they do anything else.
+
 Time series show one point per snapshot. Profit values are those of the *last finished
 game year*, which is the number the game itself uses to judge a vehicle; the running
 year restarts every 1 January and says little early in the year.

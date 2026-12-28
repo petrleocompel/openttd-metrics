@@ -257,13 +257,12 @@ def company_filter() -> str:
     return "" if SINGLE else ' and r.company_name =~ /^(${company:regex})$/'
 
 
-def in_currency(fields, money, floats=False):
-    """Flux that converts the ``money`` fields among ``fields`` (all, if empty) from pounds.
-    ``floats`` says the values have been made floats by then."""
+def in_currency(fields, money):
+    """Flux that converts the ``money`` fields among ``fields`` (all, if empty) from pounds."""
     convert = [f for f in money if not fields or f in fields]
     if RATE == 1 or not convert:
         return ""
-    value = f"r._value * {float(RATE) if floats else RATE}"
+    value = f"r._value * {RATE}"
     if fields and len(convert) < len(fields) or not fields:
         value = "if " + " or ".join(f'r._field == "{f}"' for f in convert) + f" then {value} else r._value"
     return f"  |> map(fn: (r) => ({{r with _value: {value}}}))\n"
@@ -1676,11 +1675,16 @@ MAP_VERSION = ('from(bucket: "openttd")\n  |> range(start: -30d)\n'
                '  |> filter(fn: (r) => r._measurement == "openttd_savegame" and r._field == "vehicles"'
                ' and r.game == "${game}")\n  |> last()\n'
                "  |> map(fn: (r) => ({_value: string(v: uint(v: r._time) / uint(v: 1000000000))}))")
-#: Reads the newest snapshot and nothing else, after ``SNAPSHOT``. Without a
-#: snapshot in the time range it reads a moment when there was no game.
-NEWEST = ("newest = if exists snapshot then snapshot else time(v: 0)\n\n"
-          'from(bucket: "openttd")\n'
+#: The newest snapshot, or a moment when there was no game if the time range has none.
+NEWEST_TIME = SNAPSHOT + "newest = if exists snapshot then snapshot else time(v: 0)\n\n"
+#: Reads the newest snapshot and nothing else, after ``NEWEST_TIME``.
+NEWEST = ('from(bucket: "openttd")\n'
           "  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n")
+#: Makes one row of every series, with a column per field, and one table of
+#: them all. A measurement of the map has thousands of series, and Flux is
+#: slow at handling that many small tables one by one: anything that looks at
+#: the rows has to come after this.
+ONE_TABLE = '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n  |> group()\n'
 SHARE_STEPS = [{"color": RED, "value": None}, {"color": AMBER, "value": 0.0001}, {"color": OK, "value": 0.5}]
 STATE_STEPS = [{"color": RED, "value": None}, {"color": AMBER, "value": 1}, {"color": OK, "value": 2}]
 
@@ -1690,22 +1694,22 @@ def on_layer(layer):
     return f'  |> filter(fn: (r) => "{layer}" =~ /^(${{layer:regex}})$/)\n' if layer else ""
 
 
-def as_points(keys, money="", at=POINT):
-    """Finish a query for the map: one table of floats, since a position is a
-    fraction, with a row per ``keys`` and only what the bridge gave a position.
-    ``money`` is the Flux that converts the currency once the values are floats."""
-    return ("  |> toFloat()\n" + money + "  |> group()\n"
-            f'  |> pivot(rowKey: {json.dumps(keys)}, columnKey: ["_field"], valueColumn: "_value")\n'
-            f"  |> filter(fn: (r) => {' and '.join(f'exists r.{column}' for column in at)})\n")
+def as_floats(fields, money=()):
+    """Flux that makes floats of the columns ``fields``, as a position is a
+    fraction and the rest is compared with fractions, and converts the
+    ``money`` among them from pounds. A column no row has stays empty."""
+    columns = [f"{field}: float(v: r.{field})" + (f" * {float(RATE)}" if field in money and RATE != 1 else "")
+               for field in fields]
+    return f"  |> map(fn: (r) => ({{r with {', '.join(columns)}}}))\n" if columns else ""
 
 
-def placed(measurement, fields, keys, layer=None, extra="", company=True, where="", at=POINT):
-    """The newest snapshot as points on the map: a row per ``keys`` with a
-    column per field, and the columns ``at`` that say where it is."""
-    fields = list(fields) + list(at)
-    return (SNAPSHOT + source(measurement, fields, extra, company, where, convert=False)
-            + "  |> filter(fn: (r) => r._time == snapshot)\n" + on_layer(layer) + localize(measurement)
-            + as_points(keys, in_currency(fields, MONEY_FIELDS.get(measurement, []), floats=True), at))
+def placed(measurement, fields, layer=None, extra="", company=True, where="", at=POINT):
+    """The newest snapshot as points on the map: a row per series with a
+    column per field, of what the bridge gave the position ``at``."""
+    return (NEWEST_TIME + source(measurement, list(fields) + list(at), extra, company, convert=False, rng=NEWEST)
+            + ONE_TABLE + on_layer(layer)
+            + f"  |> filter(fn: (r) => {' and '.join([f'exists r.{column}' for column in at] + [where] * bool(where))})\n"
+            + localize(measurement) + as_floats(fields, MONEY_FIELDS.get(measurement, [])))
 
 
 def gathered(keys, sums, least=(), most=()):
@@ -1738,30 +1742,35 @@ def world_map():
 
     # --- what each layer shows -------------------------------------------------
     def station_points(layer=None):
-        return (placed(STATION_CARGO, ["waiting", "rating", "days_since_pickup"],
-                       ["company_name", "station", "facilities", "town", "cargo"], layer, CARGO,
+        return (placed(STATION_CARGO, ["waiting", "rating", "days_since_pickup"], layer, CARGO,
                        where=STATION_TYPE)
                 + gathered(["company_name", "station", "facilities", "town"],
                            ["waiting"], least=["rating"], most=["days_since_pickup"]))
 
     def town_points(layer=None):
         # The position and what a town generates come from one measurement,
-        # the population, where the bridge knows it, from another.
+        # the population, where the bridge knows it, from another: a town has
+        # a row of each, which are folded into one.
         wanted = " or ".join(f'r._field == "{f}"' for f in year + ["lon", "lat"])
-        return (SNAPSHOT + RANGE
+        columns = year + ["population", "lon", "lat"]
+        return (NEWEST_TIME + NEWEST
                 + f'  |> filter(fn: (r) => r.game == "${{game}}" and ((r._measurement == "{TOWN}"'
                   f' and r.cargo == "${{towncargo}}" and ({wanted}))'
                   ' or (r._measurement == "openttd_town" and r._field == "population")))\n'
-                  "  |> filter(fn: (r) => r._time == snapshot)\n" + on_layer(layer)
-                + as_points(["town", "town_id"])
-                + "  |> map(fn: (r) => ({r with\n"
-                  "      population: if exists r.population then r.population else 0.0,\n"
-                  "      share: if r.produced_year > 0.0 then r.transported_year / r.produced_year else 0.0,\n"
-                  "  }))\n")
+                + ONE_TABLE + on_layer(layer) + as_floats(year + ["population"])
+                + '  |> group(columns: ["town", "town_id"])\n'
+                  "  |> reduce(\n"
+                  f'      identity: {{{", ".join(f"{c}: 0.0" for c in columns)}, placed: false}},\n'
+                  "      fn: (r, accumulator) => ({\n"
+                + "".join(f"          {c}: if exists r.{c} then r.{c} else accumulator.{c},\n" for c in columns)
+                + "          placed: accumulator.placed or exists r.lon,\n"
+                  "      }),\n  )\n  |> group()\n"
+                  "  |> filter(fn: (r) => r.placed)\n"
+                  "  |> map(fn: (r) => ({r with share: if r.produced_year > 0.0 then"
+                  " r.transported_year / r.produced_year else 0.0}))\n")
 
     def industry_points(layer=None):
-        return (placed(IND, year, ["industry", "industry_id", "industry_type", "cargo"], layer, ICARGO,
-                       company=False)
+        return (placed(IND, year, layer, ICARGO, company=False)
                 + gathered(["industry", "industry_id"], year)
                 + "  |> map(fn: (r) => ({r with share: if r.produced_year > 0.0 then "
                   "r.transported_year / r.produced_year else 0.0}))\n")
@@ -1776,7 +1785,7 @@ def world_map():
                  " else (if r.age_days >= r.max_age_days then 0.0"
                  " else if r.max_age_days - r.age_days < 730.0 then 1.0 else 2.0)")
         return (placed(VEH, ["profit_last_year", "reliability", "age_days", "max_age_days", "load", "capacity",
-                             "broken_down", "stopped", "crashed"], vehicle_keys, layer, TYPE)
+                             "broken_down", "stopped", "crashed"], layer, TYPE)
                 + "  |> map(fn: (r) => ({r with\n"
                   f"      state: {state},\n"
                   "      left: (r.max_age_days - r.age_days) / 365.25,\n"
@@ -1792,22 +1801,19 @@ def world_map():
                 f" else if r.oldest_vehicle_days < {young} then 1.0 else 0.0}}))\n")
 
     judged = ["profit_last_year", "vehicles_losing", "oldest_vehicle_days"]
-    line_keys = ["company_name", "vehicle_type", "line", "cargo"]
 
     def route_lines(layer=None):
-        """The way every line takes, in straight pieces. A line has dozens of
-        them, each a series of its own: the query reads only the newest
-        snapshot and makes one row of a piece before anything else, as Flux is
-        slow at handling thousands of small tables one by one."""
-        return (SNAPSHOT + source(PATH, judged + list(LINE_ENDS), TYPE, convert=False, rng=NEWEST)
-                + '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
-                  "  |> group()\n" + on_layer(layer)
+        """The way every line takes, in straight pieces: a line has dozens of
+        them, each a series of its own. The numbers stay whole, as nothing
+        here shows them."""
+        return (NEWEST_TIME + source(PATH, judged + list(LINE_ENDS), TYPE, convert=False, rng=NEWEST)
+                + ONE_TABLE + on_layer(layer)
                 + f"  |> filter(fn: (r) => {' and '.join(f'exists r.{column}' for column in LINE_ENDS)})\n"
                 + line_state(0, VEHICLE_YOUNG))
 
     def route_legs(layer=None):
         """Every leg of a line, at the middle of its way."""
-        return (placed(LEG, judged + ["vehicles"], line_keys + ["origin", "destination"], layer, TYPE)
+        return (placed(LEG, judged + ["vehicles"], layer, TYPE)
                 + line_state("0.0", f"{VEHICLE_YOUNG}.0"))
 
     def columns(pairs, at=POINT):
@@ -1868,11 +1874,10 @@ def world_map():
 
     layers = [
         {"kind": "heatmap", "name": "Waiting heat map", "config": heat("Waiting", 14),
-         "query": placed(STATION_CARGO, ["waiting"], ["company_name", "station", "cargo"], "waiting", CARGO,
-                         where=STATION_TYPE)
+         "query": placed(STATION_CARGO, ["waiting"], "waiting", CARGO, where=STATION_TYPE)
                   + columns([("Waiting", "r.waiting")])},
         {"kind": "heatmap", "name": "Traffic heat map", "config": heat("Vehicles", 9),
-         "query": placed(VEH, ["capacity"], vehicle_keys, "traffic", TYPE) + columns([("Vehicles", "1.0")])},
+         "query": placed(VEH, ["capacity"], "traffic", TYPE) + columns([("Vehicles", "1.0")])},
         # Only the circle strokes a line; its width is all of the marker that shows.
         {"kind": "lines", "name": "Line routes", "config": marker("circle", None, "State", 5, 5, 1, stroke=3),
          "query": route_lines("routes") + columns([("Line", "r.line"), ("State", "r.state")], LINE_ENDS)},
@@ -1958,11 +1963,11 @@ def world_map():
     untouched = "  |> filter(fn: (r) => r.transported_year == 0.0)\n"
     d.table(
         "Nothing carried away", 16, 10, 8, 6,
-        SNAPSHOT
-        + "towns = " + town_points().removeprefix(SNAPSHOT).replace("\n", "\n  ").rstrip() + "\n  " + untouched
+        NEWEST_TIME
+        + "towns = " + town_points().removeprefix(NEWEST_TIME).replace("\n", "\n  ").rstrip() + "\n  " + untouched
         + f"    |> map(fn: (r) => ({{name: r.town, cargo: {cargo_of(chr(34) + '${towncargo}' + chr(34))}, "
           "produced_year: r.produced_year}))\n\n"
-        + "industries = " + industry_points().removeprefix(SNAPSHOT).replace("\n", "\n  ").rstrip() + "\n  "
+        + "industries = " + industry_points().removeprefix(NEWEST_TIME).replace("\n", "\n  ").rstrip() + "\n  "
         + untouched
         + "    |> map(fn: (r) => ({name: r.industry, cargo: r.cargo, produced_year: r.produced_year}))\n\n"
           "union(tables: [towns, industries])\n  |> group()\n"
