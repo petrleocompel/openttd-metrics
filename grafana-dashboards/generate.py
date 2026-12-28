@@ -269,9 +269,9 @@ def in_currency(fields, money, floats=False):
     return f"  |> map(fn: (r) => ({{r with _value: {value}}}))\n"
 
 
-def source(measurement, fields, extra="", company=True, where="", convert=True):
+def source(measurement, fields, extra="", company=True, where="", convert=True, rng=RANGE):
     """Flux up to and including the filter on measurement, game, fields and company.
-    Money comes out in the chosen currency.
+    Money comes out in the chosen currency. ``rng`` is where the rows are read from.
 
     ``extra`` is added to that filter and may only compare tags every row has.
     ``where`` is a condition for a filter of its own, for tags that older rows
@@ -279,7 +279,7 @@ def source(measurement, fields, extra="", company=True, where="", convert=True):
     cond = f'r._measurement == "{measurement}" and r.game == "${{game}}"'
     if fields:
         cond += " and (" + " or ".join(f'r._field == "{f}"' for f in fields) + ")"
-    return (RANGE + f"  |> filter(fn: (r) => {cond}{company_filter() if company else ''}{extra})\n"
+    return (rng + f"  |> filter(fn: (r) => {cond}{company_filter() if company else ''}{extra})\n"
             + (f"  |> filter(fn: (r) => {where})\n" if where else "")
             + (in_currency(fields, MONEY_FIELDS.get(measurement, [])) if convert else ""))
 
@@ -1676,6 +1676,11 @@ MAP_VERSION = ('from(bucket: "openttd")\n  |> range(start: -30d)\n'
                '  |> filter(fn: (r) => r._measurement == "openttd_savegame" and r._field == "vehicles"'
                ' and r.game == "${game}")\n  |> last()\n'
                "  |> map(fn: (r) => ({_value: string(v: uint(v: r._time) / uint(v: 1000000000))}))")
+#: Reads the newest snapshot and nothing else, after ``SNAPSHOT``. Without a
+#: snapshot in the time range it reads a moment when there was no game.
+NEWEST = ("newest = if exists snapshot then snapshot else time(v: 0)\n\n"
+          'from(bucket: "openttd")\n'
+          "  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n")
 SHARE_STEPS = [{"color": RED, "value": None}, {"color": AMBER, "value": 0.0001}, {"color": OK, "value": 0.5}]
 STATE_STEPS = [{"color": RED, "value": None}, {"color": AMBER, "value": 1}, {"color": OK, "value": 2}]
 
@@ -1780,20 +1785,30 @@ def world_map():
                   f" else if r.stopped > 0.0 then {quoted('Stopped')} else {quoted('Running')},\n"
                   "  }))\n")
 
-    # A line is judged as a whole and by its oldest vehicle, as the stars are.
-    line_state = ("  |> map(fn: (r) => ({r with state: if r.profit_last_year >= 0.0 then"
-                  " (if r.vehicles_losing > 0.0 then 1.0 else 2.0)"
-                  f" else if r.oldest_vehicle_days < {VEHICLE_YOUNG}.0 then 1.0 else 0.0}}))\n")
+    def line_state(zero, young):
+        """Flux that judges a line as a whole and by its oldest vehicle, as the stars are."""
+        return (f"  |> map(fn: (r) => ({{r with state: if r.profit_last_year >= {zero} then"
+                f" (if r.vehicles_losing > {zero} then 1.0 else 2.0)"
+                f" else if r.oldest_vehicle_days < {young} then 1.0 else 0.0}}))\n")
+
     judged = ["profit_last_year", "vehicles_losing", "oldest_vehicle_days"]
     line_keys = ["company_name", "vehicle_type", "line", "cargo"]
 
     def route_lines(layer=None):
-        """The way every line takes, in straight pieces."""
-        return placed(PATH, judged, line_keys + ["piece"], layer, TYPE, at=LINE_ENDS) + line_state
+        """The way every line takes, in straight pieces. A line has dozens of
+        them, each a series of its own: the query reads only the newest
+        snapshot and makes one row of a piece before anything else, as Flux is
+        slow at handling thousands of small tables one by one."""
+        return (SNAPSHOT + source(PATH, judged + list(LINE_ENDS), TYPE, convert=False, rng=NEWEST)
+                + '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
+                  "  |> group()\n" + on_layer(layer)
+                + f"  |> filter(fn: (r) => {' and '.join(f'exists r.{column}' for column in LINE_ENDS)})\n"
+                + line_state(0, VEHICLE_YOUNG))
 
     def route_legs(layer=None):
         """Every leg of a line, at the middle of its way."""
-        return placed(LEG, judged + ["vehicles"], line_keys + ["origin", "destination"], layer, TYPE) + line_state
+        return (placed(LEG, judged + ["vehicles"], line_keys + ["origin", "destination"], layer, TYPE)
+                + line_state("0.0", f"{VEHICLE_YOUNG}.0"))
 
     def columns(pairs, at=POINT):
         """Flux that names the columns the way the map's tooltip shows them."""
