@@ -4,7 +4,8 @@
 generator stops when one is missing or no longer used. ``CARGO`` and
 ``INDUSTRIES`` translate what the bridge writes into the data, with the names
 OpenTTD itself uses in Czech (``lang/czech.txt``). Names of towns, stations,
-lines and vehicles are left as the bridge wrote them.
+lines and vehicles are shown as the bridge wrote them; its ``OTTD_LANGUAGE``
+decides how the default ones are written.
 """
 
 CARGO = {

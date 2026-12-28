@@ -96,11 +96,14 @@ title, description, column, legend entry and filter, and the names OpenTTD itsel
 Czech for cargoes and industries. The script stops when a text has no translation or a
 translation is no longer used, so the Czech sets cannot fall behind.
 
-The data stays in English. Cargoes and industry types are translated in the queries, and
-a filter shows the Czech name while it keeps selecting by the English value, so a link
-from one dashboard to another carries the selection over. Names of towns, stations, lines
-and vehicles are shown as the bridge wrote them: a station the game calls
-*Letiště Praha* in Czech is *Praha Airport* in every set.
+Cargoes and industry types are always stored in English. They are translated in the
+queries, and a filter shows the Czech name while it keeps selecting by the English value,
+so a link from one dashboard to another carries the selection over.
+
+Names of towns, stations, lines and vehicles are shown as the bridge wrote them, in every
+set. Whether a station nobody renamed is *Praha Airport* or *Letiště Praha*, and a vehicle
+*Train #5* or *Vlak #5*, is decided by the bridge's
+[`OTTD_LANGUAGE`](../README.md#savegame-metrics): set it to the language you play in.
 
 To add a language, write a module like `czech.py`, add it to `LANGUAGES` and add its
 sets to `VARIANTS` in the script.

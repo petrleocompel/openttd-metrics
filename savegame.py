@@ -627,7 +627,6 @@ def _swap32(value: int) -> int:
 
 VEHICLE_TYPES = {0: "train", 1: "road", 2: "ship", 3: "aircraft"}
 _VEHICLE_STRUCTS = {0: "train", 1: "roadveh", 2: "ship", 3: "aircraft"}
-_DEFAULT_VEHICLE_NAMES = {0: "Train", 1: "Road Vehicle", 2: "Ship", 3: "Aircraft"}
 _UNGROUPED = "Ungrouped"
 
 _VS_STOPPED = 1 << 1
@@ -660,6 +659,69 @@ _STATION_NAMES = {
     0x6020: "{town} Annexe", 0x6021: "{town} Sidings", 0x6022: "{town} Branch",
     0x6023: "Upper {town}", 0x6024: "Lower {town}", 0x6025: "{town} Heliport",
     0x6026: "{town} Forest", 0x6027: "{town} Station #{index}",
+}
+# The same in Czech (lang/czech.txt).
+_STATION_NAMES_CS = {
+    0x6006: "{town}", 0x6007: "{town} sever", 0x6008: "{town} jih",
+    0x6009: "{town} východ", 0x600A: "{town} západ", 0x600B: "{town} střed",
+    0x600C: "{town} přestupní", 0x600D: "{town} zastávka", 0x600E: "{town} údolí",
+    0x600F: "{town} výšina", 0x6010: "{town} polesí", 0x6011: "{town} jezero",
+    0x6012: "{town} centrála", 0x6013: "Letiště {town}", 0x6014: "Ropná plošina {town}",
+    0x6015: "{town} doly", 0x6016: "Přístav {town}",
+    0x6020: "{town} přípojné", 0x6021: "{town} odstavné", 0x6022: "{town} odbočka",
+    0x6023: "Horní {town}", 0x6024: "Dolní {town}", 0x6025: "Heliport {town}",
+    0x6026: "{town} les", 0x6027: "{town} Stanice č. {index}",
+}
+
+
+@dataclass(frozen=True)
+class Language:
+    """How the names the game makes up itself are written: a station nobody
+    renamed, "Train #5", an industry. Names a player typed, and the words that
+    queries filter on (cargo, industry type, vehicle type), are not affected."""
+    station_names: dict[int, str]
+    station: str                 # a station without a town or a known name
+    waypoint: str
+    waypoint_no_town: str
+    town: str                    # a town whose name generator is not available
+    vehicles: dict[int, str]     # vehicle type -> name of an unnamed vehicle
+    group: str
+    no_orders: str
+    industry: str
+    #: English industry type -> the type as it is written in an industry's name.
+    industry_types: dict[str, str] = field(default_factory=dict)
+
+    def industry_name(self, town: str, type_name: str) -> str:
+        return self.industry.format(town=town, type=self.industry_types.get(type_name, type_name)).strip()
+
+
+LANGUAGES = {
+    "en": Language(
+        station_names=_STATION_NAMES, station="Station #{index}",
+        waypoint="{town} Waypoint #{index}", waypoint_no_town="Waypoint #{index}", town="Town #{index}",
+        vehicles={0: "Train #{unit}", 1: "Road Vehicle #{unit}", 2: "Ship #{unit}", 3: "Aircraft #{unit}"},
+        group="Group {number}", no_orders="No orders", industry="{town} {type}"),
+    "cs": Language(
+        station_names=_STATION_NAMES_CS, station="Stanice č. {index}",
+        waypoint="Směrování {town} č. {index}", waypoint_no_town="Směrování č. {index}", town="Město č. {index}",
+        vehicles={0: "Vlak #{unit}", 1: "Silniční vozidlo #{unit}", 2: "Loď #{unit}", 3: "Letadlo #{unit}"},
+        group="Skupina {number}", no_orders="Bez příkazů", industry="{type} {town}",
+        industry_types={
+            "Coal Mine": "Uhelný důl", "Power Station": "Elektrárna", "Sawmill": "Pila", "Forest": "Les",
+            "Oil Refinery": "Rafinerie", "Oil Rig": "Ropná plošina", "Factory": "Továrna",
+            "Printing Works": "Tiskárna", "Steel Mill": "Ocelárna", "Farm": "Farma",
+            "Copper Ore Mine": "Důl na měděnou rudu", "Oil Wells": "Ropný vrt", "Bank": "Banka",
+            "Food Processing Plant": "Potravinářský závod", "Paper Mill": "Papírna",
+            "Gold Mine": "Zlatý důl", "Diamond Mine": "Diamantový důl",
+            "Iron Ore Mine": "Důl na železnou rudu", "Fruit Plantation": "Ovocný sad",
+            "Rubber Plantation": "Kaučuková plantáž", "Water Supply": "Zdroj vody",
+            "Water Tower": "Vodojem", "Lumber Mill": "Pila", "Candyfloss Forest": "Les cukrové vaty",
+            "Sweet Factory": "Továrna na sladkosti", "Battery Farm": "Farma na baterie",
+            "Cola Wells": "Kolové studny", "Toy Shop": "Hračkářství", "Toy Factory": "Továrna na hračky",
+            "Plastic Fountains": "Plastové fontány", "Fizzy Drink Factory": "Sodovkárna",
+            "Bubble Generator": "Generátor bublin", "Toffee Quarry": "Karamelolom",
+            "Sugar Mine": "Cukerný důl",
+        }),
 }
 
 # Default cargo ids per climate (table/cargo_const.h).
@@ -862,8 +924,11 @@ _MAP_CHUNKS = ("MAPT", "MAP2", "M3LO", "M3HI", "MAP8")
 
 
 def parse_snapshot(path: str | os.PathLike,
-                   newgrfs: Optional[NewGrfCache] = None) -> Snapshot:
-    """Read a savegame and extract vehicles, lines, stations, towns and finances."""
+                   newgrfs: Optional[NewGrfCache] = None,
+                   language: str = "en") -> Snapshot:
+    """Read a savegame and extract vehicles, lines, stations, towns and finances.
+    ``language`` is the language the game's own names are written in."""
+    lang = LANGUAGES[language]
     version, data = read_savegame(path)
     chunks = read_chunks(data, _WANTED_CHUNKS, _MAP_CHUNKS)
     del data
@@ -875,15 +940,15 @@ def parse_snapshot(path: str | os.PathLike,
         snap.paused = bool(row.get("pause_mode", 0))
 
     cargo_names = _cargo_names(chunks)
-    towns = _town_names(chunks, newgrfs, snap)
-    stations = _station_names(chunks, towns)
+    towns = _town_names(chunks, newgrfs, snap, lang)
+    stations = _station_names(chunks, towns, lang)
     packets = {i: row.get("count", 0) for i, row in chunks["CAPA"].items()}
 
     _read_towns(chunks, towns, cargo_names, snap)
     _read_houses(chunks, newgrfs, snap)
-    _read_industries(chunks, towns, cargo_names, snap)
+    _read_industries(chunks, towns, cargo_names, snap, lang)
     _read_stations(chunks, stations, towns, packets, cargo_names, snap)
-    _read_vehicles(chunks, stations, packets, cargo_names, snap)
+    _read_vehicles(chunks, stations, packets, cargo_names, snap, lang)
     _read_finances(chunks, cargo_names, snap)
     return snap
 
@@ -912,7 +977,8 @@ def _cargo_names(chunks: dict) -> Callable[[int], str]:
     return lookup
 
 
-def _town_names(chunks: dict, cache: NewGrfCache, snap: Snapshot) -> dict[int, str]:
+def _town_names(chunks: dict, cache: NewGrfCache, snap: Snapshot,
+                lang: Language = LANGUAGES["en"]) -> dict[int, str]:
     grf_files = {row.get("ident.grfid"): row.get("filename", "")
                  for row in chunks["NGRF"].values()}
     towns = {}
@@ -926,7 +992,7 @@ def _town_names(chunks: dict, cache: NewGrfCache, snap: Snapshot) -> dict[int, s
                                           row.get("townnameparts", 0))
         if not name:
             # Built-in generators are large tables inside OpenTTD itself.
-            name = f"Town #{index}"
+            name = lang.town.format(index=index)
             snap.towns_named = False
         towns[index] = name
     return towns
@@ -1105,7 +1171,7 @@ def _read_houses(chunks, cache: NewGrfCache, snap: Snapshot) -> None:
                 count=len(tiles), delivered_last_month=last_month, delivered_year=year))
 
 
-def _read_industries(chunks, towns, cargo_name, snap: Snapshot) -> None:
+def _read_industries(chunks, towns, cargo_name, snap: Snapshot, lang: Language = LANGUAGES["en"]) -> None:
     custom_types = bool(chunks["IIDS"])   # an industry NewGRF redefines the types
     by_index = {town.index: town for town in snap.towns}
     accepting: dict[tuple[int, str, str], Acceptance] = {}
@@ -1119,7 +1185,7 @@ def _read_industries(chunks, towns, cargo_name, snap: Snapshot) -> None:
         town = towns.get(town_index, "")
         snap.industries.append(Industry(
             index=index,
-            name=f"{town} {type_name}".strip(),
+            name=lang.industry_name(town, type_name),
             type=type_name,
             cargo=_production(row.get("produced", ()), cargo_name),
         ))
@@ -1139,7 +1205,7 @@ def _read_industries(chunks, towns, cargo_name, snap: Snapshot) -> None:
             by_index[town_index].accepts.append(entry)
 
 
-def _station_names(chunks: dict, towns: dict[int, str]) -> dict[int, str]:
+def _station_names(chunks: dict, towns: dict[int, str], lang: Language = LANGUAGES["en"]) -> dict[int, str]:
     names = {}
     for index, row in chunks["STNN"].items():
         base = _station_base(row)
@@ -1148,13 +1214,13 @@ def _station_names(chunks: dict, towns: dict[int, str]) -> dict[int, str]:
         name = base.get("name", "")
         if not name:
             town = towns.get(base.get("town", 0) - 1, "")
-            fmt = _STATION_NAMES.get(base.get("string_id", 0))
+            fmt = lang.station_names.get(base.get("string_id", 0))
             if row.get("facilities", 0) & _FACIL_WAYPOINT:
-                name = f"{town} Waypoint #{index}" if town else f"Waypoint #{index}"
+                name = (lang.waypoint if town else lang.waypoint_no_town).format(town=town, index=index)
             elif fmt and town:
                 name = fmt.format(town=town, index=index)
             else:
-                name = f"Station #{index}"
+                name = lang.station.format(index=index)
         names[index] = name
     return names
 
@@ -1193,24 +1259,26 @@ def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot) ->
             snap.stations.append(station)
 
 
-def _route_name(order_list: Optional[dict], stations: dict[int, str]) -> tuple[str, int]:
+def _route_name(order_list: Optional[dict], stations: dict[int, str],
+                lang: Language = LANGUAGES["en"]) -> tuple[str, int]:
     """Describe an order list by the stations it visits."""
     if not order_list:
-        return "No orders", 0
+        return lang.no_orders, 0
     orders = order_list.get("orders", ())
     stops = [o.get("dest", 0) for o in orders if o.get("type", 0) & 0xF == _OT_GOTO_STATION]
     if not stops:
         stops = [o.get("dest", 0) for o in orders if o.get("type", 0) & 0xF == _OT_IMPLICIT]
     unique = list(dict.fromkeys(stops))
     if not unique:
-        return "No orders", 0
-    names = [stations.get(s, f"Station #{s}") for s in unique]
+        return lang.no_orders, 0
+    names = [stations.get(s, lang.station.format(index=s)) for s in unique]
     if len(names) > 3:
         names = [names[0], names[1], "…", names[-1]]
     return " → ".join(names), len(unique)
 
 
-def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot) -> None:
+def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
+                   lang: Language = LANGUAGES["en"]) -> None:
     rows = chunks["VEHS"]
     commons: dict[int, dict] = {}
     for index, row in rows.items():
@@ -1253,14 +1321,14 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot) -> Non
         group = _UNGROUPED
         if group_id < _DEFAULT_GROUP_MIN and group_id in groups:
             g = groups[group_id]
-            group = g.get("name") or f"Group {g.get('number', group_id + 1)}"
+            group = g.get("name") or lang.group.format(number=g.get("number", group_id + 1))
 
         order_ref = common.get("orders", 0)
         vehicle = Vehicle(
             company=owner,
             type=VEHICLE_TYPES[vtype],
             cargo=cargo,
-            name=common.get("name") or f"{_DEFAULT_VEHICLE_NAMES[vtype]} #{unit}",
+            name=common.get("name") or lang.vehicles[vtype].format(unit=unit),
             unit=unit,
             group=group,
             line="",
@@ -1286,7 +1354,7 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot) -> Non
     # form one line per route, so that shared and copied orders both count.
     lines: dict[tuple, Line] = {}
     for (owner, vtype, order_ref), vehicles in by_list.items():
-        route, stops = _route_name(order_lists.get(order_ref - 1), stations)
+        route, stops = _route_name(order_lists.get(order_ref - 1), stations, lang)
         for v in vehicles:
             v.route = route
             v.line = route if v.group == _UNGROUPED else v.group
@@ -1477,7 +1545,7 @@ class SaveWatcher(threading.Thread):
     SETTLE_SECONDS = 3.0
 
     def __init__(self, save_dir: str, write: Callable[[list[str]], bool],
-                 game_tag: str, *, newgrf_dir: Optional[str] = None,
+                 game_tag: str, *, newgrf_dir: Optional[str] = None, language: str = "en",
                  company_names: Optional[Callable[[], dict[int, str]]] = None,
                  timestamp: Callable[[float], int] = int,
                  poll_interval: float = 15.0,
@@ -1487,6 +1555,9 @@ class SaveWatcher(threading.Thread):
         self.write = write
         self.game_tag = game_tag
         self.newgrfs = NewGrfCache(newgrf_dir)
+        if language not in LANGUAGES:
+            raise SystemExit(f"OTTD_LANGUAGE must be one of: {', '.join(LANGUAGES)}")
+        self.language = language
         self.company_names = company_names or dict
         self.timestamp = timestamp
         self.poll_interval = poll_interval
@@ -1523,7 +1594,7 @@ class SaveWatcher(threading.Thread):
 
         started = time.monotonic()
         try:
-            snap = parse_snapshot(path, self.newgrfs)
+            snap = parse_snapshot(path, self.newgrfs, self.language)
         except SaveError as exc:
             log.warning("Skipping %s: %s", path.name, exc)
             self._seen = key

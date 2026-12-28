@@ -29,6 +29,7 @@ services:
       # expense metrics. Uncomment these and the volumes below.
       # OTTD_SAVE_DIR: /openttd/save
       # OTTD_NEWGRF_DIR: /openttd/newgrf
+      # OTTD_LANGUAGE: cs   # default names as the Czech game writes them
     # volumes:
     #   - /path/to/openttd/save:/openttd/save:ro
     #   - /path/to/openttd/newgrf:/openttd/newgrf:ro

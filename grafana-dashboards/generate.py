@@ -203,9 +203,12 @@ def localize(measurement: str) -> str:
     if measurement in (VEH, LINE, STATION_CARGO, COMPANY_CARGO, IND, ACC):
         columns.append("cargo: cargoName(v: r.cargo)")
     if measurement == IND:
+        # A bridge that writes English names calls an industry "<town> <type>";
+        # one set to this language has named it already.
         columns.append('industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else '
+                       'if strings.hasSuffix(v: r.industry, suffix: " " + r.industry_type) then '
                        'industryName(v: r.industry_type) + " " '
-                       '+ strings.trimSuffix(v: r.industry, suffix: " " + r.industry_type)')
+                       '+ strings.trimSuffix(v: r.industry, suffix: " " + r.industry_type) else r.industry')
     if measurement == ACC:
         columns.append("acceptor: industryName(v: r.acceptor)")
     return "  |> map(fn: (r) => ({r with " + ", ".join(columns) + "}))\n" if columns else ""

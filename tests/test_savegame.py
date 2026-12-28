@@ -378,6 +378,46 @@ def test_industries(save_path):
     assert industries[2].cargo[0].cargo == "Cargo 30"
 
 
+def test_names_the_game_makes_up_follow_the_language(save_path):
+    snap = sg.parse_snapshot(save_path, language="cs")
+    # Default names are written the Czech way; names a player typed stay.
+    assert {s.name for s in snap.stations} == {"Alpha sever", "Coal, Inc = Pit"}
+    assert sorted(v.name for v in snap.vehicles) == ["Bus One", "Loď #1", "Silniční vozidlo #2", "Vlak #1"]
+    lines = {l.name: l for l in snap.lines}
+    assert set(lines) == {"Coal run", "Coal, Inc = Pit → Alpha sever", "Skupina 2"}
+    assert lines["Skupina 2"].vehicles[0].route == "Bez příkazů"
+    industries = {i.index: i for i in snap.industries}
+    assert industries[1].name == "Elektrárna Alpha"
+    assert industries[2].name == "Industry type 200 Alpha"       # an unknown type has no Czech name
+    # What queries filter on is the same in every language.
+    assert industries[1].type == "Power Station"
+    assert {v.type for v in snap.vehicles} == {"train", "road", "ship"}
+    assert {c.cargo for s in snap.stations for c in s.cargo} == {"Passengers", "Coal"}
+
+
+def test_every_language_names_the_same_things():
+    english = sg.LANGUAGES["en"]
+    for code, lang in sg.LANGUAGES.items():
+        assert set(lang.station_names) == set(english.station_names), code
+        assert set(lang.vehicles) == set(english.vehicles), code
+        for fmt in lang.station_names.values():
+            assert "{town}" in fmt, (code, fmt)
+    assert set(sg.LANGUAGES["cs"].industry_types) == set(sg._INDUSTRY_NAMES)
+
+
+def test_dashboards_and_bridge_agree_on_czech_industry_names():
+    sys.path.insert(0, str(Path(sg.__file__).resolve().parent / "grafana-dashboards"))
+    import czech
+    names = dict(czech.INDUSTRIES)
+    assert names.pop("Houses") == "Domy"
+    assert names == sg.LANGUAGES["cs"].industry_types
+
+
+def test_unknown_language_is_refused(tmp_path):
+    with pytest.raises(SystemExit, match="OTTD_LANGUAGE"):
+        sg.SaveWatcher(str(tmp_path), lambda lines: True, "g", language="xx")
+
+
 def test_towns_without_a_readable_name_are_numbered(tmp_path):
     path = tmp_path / "a.sav"
     path.write_bytes(savegame(
@@ -388,6 +428,7 @@ def test_towns_without_a_readable_name_are_numbered(tmp_path):
     snap = sg.parse_snapshot(path)
     assert snap.stations[0].name == "Town #4 Airport"
     assert not snap.towns_named
+    assert sg.parse_snapshot(path, language="cs").stations[0].name == "Letiště Město č. 4"
 
 
 # ---------------------------------------------------------------------------

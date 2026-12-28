@@ -29,6 +29,9 @@ Configuration (environment variables):
     OTTD_NEWGRF_DIR    The server's NewGRF directory;    (default: unset)
                        only needed when town names or
                        houses come from a NewGRF
+    OTTD_LANGUAGE      Language of the names the game    (default: en)
+                       makes up itself, such as default
+                       station and vehicle names: en, cs
     SAVE_POLL_INTERVAL Seconds between checks for a new  (default: 15)
                        savegame
 
@@ -63,7 +66,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.5.0"
+__version__ = "2.6.0"
 
 
 # ---------------------------------------------------------------------------
@@ -646,6 +649,7 @@ class BridgeConfig:
     metrics_interval: float = 15
     save_dir: str = ""
     newgrf_dir: str = ""
+    language: str = "en"
     save_poll_interval: float = 15
 
     @classmethod
@@ -676,6 +680,7 @@ class BridgeConfig:
             metrics_interval=float(os.getenv("METRICS_INTERVAL", "15")),
             save_dir=os.getenv("OTTD_SAVE_DIR", "").strip(),
             newgrf_dir=os.getenv("OTTD_NEWGRF_DIR", "").strip(),
+            language=os.getenv("OTTD_LANGUAGE", "").strip().lower() or "en",
             save_poll_interval=max(float(os.getenv("SAVE_POLL_INTERVAL", "15")), 1),
         )
 
@@ -1093,6 +1098,7 @@ def main() -> None:
             writer.write,
             bridge_cfg.game_tag,
             newgrf_dir=bridge_cfg.newgrf_dir or None,
+            language=bridge_cfg.language,
             company_names=client.company_names,
             timestamp=writer.timestamp,
             poll_interval=bridge_cfg.save_poll_interval,
