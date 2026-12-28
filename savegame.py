@@ -637,6 +637,7 @@ _VS_STOPPED = 1 << 1
 _VS_CRASHED = 1 << 7
 
 _OT_GOTO_STATION = 1
+_OT_GOTO_WAYPOINT = 6
 _OT_IMPLICIT = 8
 
 _DEFAULT_GROUP_MIN = 0xFFFD  # ALL_GROUP, DEFAULT_GROUP, INVALID_GROUP
@@ -821,6 +822,16 @@ class Vehicle:
     position: Optional[tuple[float, float]] = None
 
 
+@dataclass(frozen=True)
+class Leg:
+    """One straight piece of the way a line goes: from a stop to the next one."""
+    origin: str
+    destination: str
+    #: Where both are, in tiles from the top corner of the map.
+    start: tuple[float, float]
+    end: tuple[float, float]
+
+
 @dataclass
 class Line:
     company: int
@@ -828,6 +839,8 @@ class Line:
     name: str
     stations: int = 0
     vehicles: list[Vehicle] = field(default_factory=list)
+    #: The way its vehicles go, each pair of stops once; empty without a map.
+    legs: list[Leg] = field(default_factory=list)
 
 
 @dataclass
@@ -971,7 +984,8 @@ def parse_snapshot(path: str | os.PathLike,
     _read_houses(chunks, newgrfs, snap)
     _read_industries(chunks, towns, cargo_names, snap, lang, size_x)
     _read_stations(chunks, stations, towns, packets, cargo_names, snap, size_x)
-    _read_vehicles(chunks, stations, packets, cargo_names, snap, lang)
+    _read_vehicles(chunks, stations, packets, cargo_names, snap, lang,
+                   _station_places(chunks, size_x))
     _read_finances(chunks, cargo_names, snap)
     return snap
 
@@ -1269,6 +1283,17 @@ def _station_base(row: dict) -> Optional[dict]:
     return None
 
 
+def _station_places(chunks: dict, size_x: int) -> dict[int, tuple[float, float]]:
+    """Where every station and waypoint is, by its index."""
+    places = {}
+    for index, row in chunks["STNN"].items():
+        base = _station_base(row)
+        place = _tile_centre(base.get("xy"), size_x) if base else None
+        if place is not None:
+            places[index] = place
+    return places
+
+
 def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot, size_x: int = 0) -> None:
     for index, row in chunks["STNN"].items():
         for normal in row.get("normal", ()):
@@ -1314,8 +1339,34 @@ def _route_name(order_list: Optional[dict], stations: dict[int, str],
     return " → ".join(names), len(unique)
 
 
+def _route_stops(order_list: Optional[dict]) -> list[int]:
+    """The stations and waypoints an order list leads through, in its order.
+    Waypoints and buoys are part of it, as they bend the way between two stations."""
+    orders = (order_list or {}).get("orders", ())
+    kinds = [(o.get("type", 0) & 0xF, o.get("dest", 0)) for o in orders]
+    if not any(kind == _OT_GOTO_STATION for kind, _ in kinds):
+        return [dest for kind, dest in kinds if kind == _OT_IMPLICIT]
+    return [dest for kind, dest in kinds if kind in (_OT_GOTO_STATION, _OT_GOTO_WAYPOINT)]
+
+
+def _add_legs(line: Line, seen: set, stops: list[int], names: dict[int, str],
+              places: dict[int, tuple[float, float]]) -> None:
+    """Add the legs between ``stops`` to ``line``. Orders repeat from the top,
+    so the last stop leads back to the first; a pair of stops counts once,
+    whichever way round and however many of the line's order lists have it."""
+    stops = [s for s in stops if s in places]
+    for origin, destination in zip(stops, stops[1:] + stops[:1]):
+        pair = frozenset((origin, destination))
+        if origin == destination or pair in seen:
+            continue
+        seen.add(pair)
+        line.legs.append(Leg(names.get(origin, ""), names.get(destination, ""),
+                             places[origin], places[destination]))
+
+
 def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
-                   lang: Language = LANGUAGES["en"]) -> None:
+                   lang: Language = LANGUAGES["en"],
+                   places: Optional[dict[int, tuple[float, float]]] = None) -> None:
     rows = chunks["VEHS"]
     commons: dict[int, dict] = {}
     for index, row in rows.items():
@@ -1393,8 +1444,10 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
     # A line is what the player made a group for; vehicles left ungrouped
     # form one line per route, so that shared and copied orders both count.
     lines: dict[tuple, Line] = {}
+    drawn: dict[tuple, set] = {}
     for (owner, vtype, order_ref), vehicles in by_list.items():
-        route, stops = _route_name(order_lists.get(order_ref - 1), stations, lang)
+        order_list = order_lists.get(order_ref - 1)
+        route, stops = _route_name(order_list, stations, lang)
         for v in vehicles:
             v.route = route
             v.line = route if v.group == _UNGROUPED else v.group
@@ -1404,6 +1457,7 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
                 line = lines[key] = Line(owner, VEHICLE_TYPES[vtype], v.line)
             line.stations = max(line.stations, stops)
             line.vehicles.append(v)
+            _add_legs(line, drawn.setdefault(key, set()), _route_stops(order_list), stations, places or {})
     snap.lines = list(lines.values())
 
 
@@ -1478,18 +1532,32 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
         mature = [v for v in vs if v.age_days >= VEHICLE_PROFIT_MIN_AGE]
         cargoes = {v.cargo for v in vs}
         cargo = cargoes.pop() if len(cargoes) == 1 else "Mixed"
+        tags = (f"{company_tags(line.company)},vehicle_type={line.type},"
+                f"line={_tag(line.name)},cargo={_tag(cargo)}")
+        # What the legs of the line repeat, so that the map can colour them.
+        health = (f"profit_this_year={sum(v.profit_this_year for v in vs)}i,"
+                  f"profit_last_year={sum(v.profit_last_year for v in vs)}i,"
+                  f"vehicles_losing={sum(1 for v in mature if v.profit_last_year < 0)}i,"
+                  f"oldest_vehicle_days={max(v.age_days for v in vs)}i")
         out.append(
-            f"openttd_line,{company_tags(line.company)},vehicle_type={line.type},"
-            f"line={_tag(line.name)},cargo={_tag(cargo)} "
+            f"openttd_line,{tags} "
             f"vehicles={len(vs)}i,stations={line.stations}i,"
-            f"profit_this_year={sum(v.profit_this_year for v in vs)}i,"
-            f"profit_last_year={sum(v.profit_last_year for v in vs)}i,"
             f"value={sum(v.value for v in vs)}i,"
             f"capacity={sum(v.capacity for v in vs)}i,"
             f"load={sum(v.load for v in vs)}i,"
-            f"vehicles_losing={sum(1 for v in mature if v.profit_last_year < 0)}i,"
             f"worst_vehicle_profit={min(v.profit_last_year for v in vs)}i,"
-            f"oldest_vehicle_days={max(v.age_days for v in vs)}i{suffix}")
+            f"{health}{suffix}")
+        if snap.projection is None:
+            continue
+        for leg in line.legs:
+            place = snap.projection.lonlat
+            (lon, lat), (lon2, lat2) = place(*leg.start), place(*leg.end)
+            # The map is drawn straight, so the middle of the leg is the middle of its line.
+            middle = place((leg.start[0] + leg.end[0]) / 2, (leg.start[1] + leg.end[1]) / 2)
+            out.append(
+                f"openttd_line_leg,{tags},origin={_tag(leg.origin)},destination={_tag(leg.destination)} "
+                f"vehicles={len(vs)}i,{health},from_lon={lon:.5f},from_lat={lat:.5f},"
+                f"to_lon={lon2:.5f},to_lat={lat2:.5f},lon={middle[0]:.5f},lat={middle[1]:.5f}{suffix}")
 
     for station in snap.stations:
         if not station.cargo:

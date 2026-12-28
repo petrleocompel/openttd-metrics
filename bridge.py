@@ -69,7 +69,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.7.0"
+__version__ = "2.8.0"
 
 
 # ---------------------------------------------------------------------------

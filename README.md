@@ -204,7 +204,8 @@ industry NewGRF they are reported as `Cargo 3` and `Industry type 7`.
 ### Map
 
 The *OpenTTD Map* dashboard shows stations, towns, industries and vehicles where they are
-in the game. Their positions come with the savegame metrics. The picture underneath is
+in the game, and the lines as strokes from stop to stop. Their positions come with the
+savegame metrics. The picture underneath is
 drawn by the bridge: set `OTTD_MAP_DIR` and it writes the map of every savegame there as
 small PNG files, in the layout web maps use (`<game tag>/<zoom>/<x>/<y>.png`). Grafana
 serves whatever is below its `public` directory, so mount the same directory there:
@@ -407,6 +408,20 @@ map:
 | --- | --- |
 | `tile_x`, `tile_y` | The tile, counted from the northern corner as the game does: of a station its sign, of a town its centre, of an industry its middle, of a vehicle where it was when the game was saved. |
 | `lon`, `lat` | The same place on the picture of the map, as the longitude and latitude Grafana's map panel expects. They mean nothing outside that picture; see [Map](#map). |
+
+`openttd_line_leg` says which way a line goes, for drawing it on the map. A leg is the
+straight way from one stop in the line's orders to the next, the last one leading back to
+the first. Waypoints and buoys count as stops, depots do not. A pair of stops is reported
+once per line, whichever direction the vehicles take and however many of the line's
+vehicles have it in their orders. It has the tags of `openttd_line` and `origin` and
+`destination`, the names of the two stops, and is only written when the savegame has a
+map:
+
+| Field | Description |
+| --- | --- |
+| `from_lon`, `from_lat`, `to_lon`, `to_lat` | Both ends on the picture of the map, as `lon` and `lat` above. |
+| `lon`, `lat` | The middle of the leg, where the map puts the dot that tells about it. |
+| `vehicles`, `profit_this_year`, `profit_last_year`, `vehicles_losing`, `oldest_vehicle_days` | The same as in `openttd_line`, repeated on every leg so that it can be coloured by them. |
 
 `openttd_town_acceptance`, tagged with `town`, `town_id`, `cargo`, `kind` (`houses` or
 `industry`) and `acceptor` (`Houses`, or the industry type such as `Power Station`). One

@@ -799,6 +799,80 @@ def test_a_save_without_a_map_has_no_positions(save_path):
     assert not [l for l in sg.snapshot_to_lines(snap, "g", "5") if "lon=" in l or "tile_x=" in l]
 
 
+def routed_save(size: int = 64) -> bytes:
+    """Three stations and a waypoint, and lines between them."""
+    n = size * size
+
+    def stop(name, x, y):
+        return {"base": [{"xy": y * size + x, "town": 1, "name": name, "owner": 0}]}
+
+    def go(dest, kind=1):
+        return {"type": kind, "dest": dest}
+
+    return savegame(
+        table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}}),
+        riff("MAPT", bytes(n)), riff("MAPH", bytes(n)), riff("MAP5", bytes(n)),
+        table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
+        table("CITY", CITY, {0: {"name": "Alpha"}}),
+        table("STNN", STNN, {
+            0: {"facilities": 1, "normal": [stop("Halt", 3, 5)]},
+            1: {"facilities": 1, "normal": [stop("Far", 40, 20)]},
+            2: {"facilities": 0x80, "waypoint": [stop("Bend", 20, 8)]},
+            3: {"facilities": 4, "normal": [stop("Side", 10, 50)]}}),
+        table("ORDL", ORDL, {
+            # By the waypoint, with a depot visit and non-stop flags on the way.
+            0: {"orders": [go(0), go(2, 6), go(1, 0x21), go(9, 2)]},
+            1: {"orders": [go(1), go(0)]},                  # straight there and back
+            2: {"orders": [go(3), go(0), go(3), go(0)]},
+            3: {"orders": [go(0), go(7)]},                  # to a station that is gone
+            4: {"orders": [go(0, 8), go(3, 8)]},            # only the stops it made by itself
+        }),
+        table("GRPS", GRPS, {0: {"name": "Main", "owner": 0, "number": 1}}),
+        table("VEHS", VEHS, {
+            0: vehicle("train", unitnumber=1, owner=0, orders=1, group_id=0, age=900,
+                       profit_last_year=money(-50)),
+            1: vehicle("train", unitnumber=2, owner=0, orders=2, group_id=0, profit_last_year=money(20)),
+            2: vehicle("roadveh", unitnumber=1, owner=0, orders=3, group_id=0xFFFE),
+            3: vehicle("ship", unitnumber=1, owner=0, orders=4, group_id=0xFFFE),
+            4: vehicle("aircraft", unitnumber=1, owner=0, orders=5, group_id=0xFFFE),
+        }, sparse=True),
+    )
+
+
+def test_lines_know_the_way_they_go(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(routed_save())
+    snap = sg.parse_snapshot(path)
+    legs = {line.name: [(l.origin, l.destination) for l in line.legs] for line in snap.lines}
+    assert legs == {
+        # Both order lists of the group; Far to Halt is in each and counts once.
+        "Main": [("Halt", "Bend"), ("Bend", "Far"), ("Far", "Halt")],
+        "Side → Halt": [("Side", "Halt")],              # there and back is one leg
+        "Halt → Station #7": [],                        # nowhere to draw the other end
+        "Halt → Side": [("Halt", "Side")],
+    }
+    main = next(line for line in snap.lines if line.name == "Main")
+    assert (main.legs[0].start, main.legs[0].end) == ((3.5, 5.5), (20.5, 8.5))
+
+    lines = [l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_line_leg,")]
+    assert len(lines) == 5
+    lon, lat = snap.projection.lonlat(3.5, 5.5)
+    lon2, lat2 = snap.projection.lonlat(20.5, 8.5)
+    middle = snap.projection.lonlat(12.0, 7.0)
+    assert lines[0] == (
+        "openttd_line_leg,game=g,company_id=0,company_name=Company\\ 1,vehicle_type=train,line=Main,"
+        "cargo=None,origin=Halt,destination=Bend vehicles=2i,profit_this_year=0i,profit_last_year=-30i,"
+        "vehicles_losing=1i,oldest_vehicle_days=900i,"
+        f"from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f},"
+        f"lon={middle[0]:.5f},lat={middle[1]:.5f} 5")
+
+
+def test_a_save_without_a_map_has_no_legs(save_path):
+    snap = sg.parse_snapshot(save_path)
+    assert all(not line.legs for line in snap.lines)
+    assert not [l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_line_leg,")]
+
+
 # ---------------------------------------------------------------------------
 # Line protocol
 # ---------------------------------------------------------------------------

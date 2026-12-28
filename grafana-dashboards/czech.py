@@ -690,14 +690,22 @@ TEXT = {
     "The game map as the newest savegame has it, with the layers chosen above. Circles are stations: "
     "the larger, the more is waiting; the colour is the worst rating. Squares are towns and triangles "
     "industries: the larger, the more they produce; red ones have nothing carried away, amber ones "
-    "less than half. Stars are vehicles, coloured by what Vehicles by says. The heat maps show where "
-    "cargo piles up and where vehicles crowd. Point at anything for its numbers; scroll to zoom.":
+    "less than half. Stars are vehicles, coloured by what Vehicles by says. Lines join the stops of a "
+    "line in the order of its orders, straight from one to the next: red ones lost money last year, "
+    "amber ones have a losing vehicle or are too new to judge. The heat maps show where cargo piles up "
+    "and where vehicles crowd. Point at anything for its numbers, at the dot in its middle for a line; "
+    "scroll to zoom.":
         "Herní mapa podle nejnovější uložené hry s vrstvami zvolenými nahoře. Kolečka jsou stanice: čím "
         "větší, tím víc toho čeká; barva je nejhorší hodnocení. Čtverce jsou města a trojúhelníky "
         "průmysl: čím větší, tím víc produkují; z červených se neodváží nic, z oranžových méně než "
-        "polovina. Hvězdičky jsou vozidla, obarvená podle volby Vozidla podle. Heat mapy ukazují, kde se "
-        "hromadí náklad a kde se tlačí vozidla. Najetím na cokoli zobrazíš čísla; kolečkem myši "
-        "přiblížíš.",
+        "polovina. Hvězdičky jsou vozidla, obarvená podle volby Vozidla podle. Čáry spojují zastávky "
+        "linky v pořadí jejích příkazů, rovně od jedné k další: červené loni prodělaly, oranžové mají "
+        "prodělávající vozidlo nebo jsou na hodnocení příliš nové. Heat mapy ukazují, kde se hromadí "
+        "náklad a kde se tlačí vozidla. Najetím na cokoli zobrazíš čísla, u linky na tečku uprostřed "
+        "úseku; kolečkem myši přiblížíš.",
+    "Line routes": "Trasy linek",
+    "From": "Odkud",
+    "To": "Kam",
     "Stations whose worst rating for the selected cargo is below 38 %, which the game calls poor or "
     "worse.":
         "Stanice, jejichž nejhorší hodnocení pro vybraný náklad je pod 38 %, což hra označuje jako slabé "
