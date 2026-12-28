@@ -30,9 +30,11 @@ services:
       # OTTD_SAVE_DIR: /openttd/save
       # OTTD_NEWGRF_DIR: /openttd/newgrf
       # OTTD_LANGUAGE: cs   # default names as the Czech game writes them
+      # OTTD_MAP_DIR: /map  # the picture for the OpenTTD Map dashboard
     # volumes:
     #   - /path/to/openttd/save:/openttd/save:ro
     #   - /path/to/openttd/newgrf:/openttd/newgrf:ro
+    #   - ./data/map:/map   # must be writable by the bridge (user nobody)
     depends_on:
       influxdb:
         condition: service_healthy
@@ -67,6 +69,8 @@ services:
       - ./data/grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana-dashboards:/etc/grafana/dashboards:ro
+      # The map the bridge draws, for the OpenTTD Map dashboard (OTTD_MAP_DIR)
+      # - ./data/map:/usr/share/grafana/public/maps/openttd:ro
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
       GF_USERS_ALLOW_SIGN_UP: "false"

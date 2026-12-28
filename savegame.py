@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+import worldmap
+
 log = logging.getLogger("metrics-bridge.savegame")
 
 # ---------------------------------------------------------------------------
@@ -627,6 +629,8 @@ def _swap32(value: int) -> int:
 
 VEHICLE_TYPES = {0: "train", 1: "road", 2: "ship", 3: "aircraft"}
 _VEHICLE_STRUCTS = {0: "train", 1: "roadveh", 2: "ship", 3: "aircraft"}
+#: A vehicle's x_pos and y_pos count sixteenths of a tile (TILE_SIZE).
+_TILE_SIZE = 16
 _UNGROUPED = "Ungrouped"
 
 _VS_STOPPED = 1 << 1
@@ -812,6 +816,9 @@ class Vehicle:
     crashed: bool
     build_year: int
     order_list: int = 0
+    broken_down: bool = False
+    #: Where it is, in tiles from the top corner of the map.
+    position: Optional[tuple[float, float]] = None
 
 
 @dataclass
@@ -838,6 +845,7 @@ class Station:
     #: The parts the station has, of "train", "lorry", "bus", "airport" and "dock".
     facilities: tuple[str, ...] = ()
     town: str = ""
+    position: Optional[tuple[float, float]] = None
     cargo: list[StationCargo] = field(default_factory=list)
 
 
@@ -888,6 +896,7 @@ class Town:
     population: int = 0
     houses: int = 0
     accepts: list[Acceptance] = field(default_factory=list)
+    position: Optional[tuple[float, float]] = None
 
 
 @dataclass
@@ -896,6 +905,7 @@ class Industry:
     name: str
     type: str
     cargo: list[Production] = field(default_factory=list)
+    position: Optional[tuple[float, float]] = None
 
 
 @dataclass
@@ -915,12 +925,17 @@ class Snapshot:
     #: House tiles on the map, and whether all of them are of a known kind.
     houses: int = 0
     houses_known: bool = True
+    #: Where a tile is on the dashboards' map, and what every tile shows
+    #: (see :mod:`worldmap`); empty for a savegame without a usable map.
+    projection: Optional[worldmap.Projection] = None
+    terrain: bytes = b""
 
 
 _WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "HIDS", "MAPS", "CITY", "INDY", "STNN",
                   "CAPA", "VEHS", "ORDL", "GRPS", "PLYR")
-# Tile type, m2 (the town of a house), m3, m4 and m8 (the house id).
-_MAP_CHUNKS = ("MAPT", "MAP2", "M3LO", "M3HI", "MAP8")
+# Tile type, m2 (the town of a house), m3, m4 and m8 (the house id); the
+# height and m5 are only used to draw the map.
+_MAP_CHUNKS = ("MAPT", "MAPH", "MAP2", "M3LO", "M3HI", "MAP5", "MAP8")
 
 
 def parse_snapshot(path: str | os.PathLike,
@@ -939,18 +954,35 @@ def parse_snapshot(path: str | os.PathLike,
         snap.game_days = row.get("date", 0)
         snap.paused = bool(row.get("pause_mode", 0))
 
+    size_x = size_y = 0
+    for row in chunks["MAPS"].values():
+        size_x, size_y = row.get("dim_x", 0), row.get("dim_y", 0)
+    if size_x and size_y:
+        snap.projection = worldmap.Projection(size_x, size_y)
+        snap.terrain = worldmap.classify(size_x, size_y, chunks["MAPT"], chunks["MAPH"],
+                                         chunks["MAP5"]) or b""
+
     cargo_names = _cargo_names(chunks)
     towns = _town_names(chunks, newgrfs, snap, lang)
     stations = _station_names(chunks, towns, lang)
     packets = {i: row.get("count", 0) for i, row in chunks["CAPA"].items()}
 
-    _read_towns(chunks, towns, cargo_names, snap)
+    _read_towns(chunks, towns, cargo_names, snap, size_x)
     _read_houses(chunks, newgrfs, snap)
-    _read_industries(chunks, towns, cargo_names, snap, lang)
-    _read_stations(chunks, stations, towns, packets, cargo_names, snap)
+    _read_industries(chunks, towns, cargo_names, snap, lang, size_x)
+    _read_stations(chunks, stations, towns, packets, cargo_names, snap, size_x)
     _read_vehicles(chunks, stations, packets, cargo_names, snap, lang)
     _read_finances(chunks, cargo_names, snap)
     return snap
+
+
+def _tile_centre(tile: Optional[int], size_x: int, width: int = 1,
+                 height: int = 1) -> Optional[tuple[float, float]]:
+    """The middle of the ``width`` by ``height`` tiles that start at tile index ``tile``."""
+    if tile is None or not size_x:
+        return None
+    y, x = divmod(tile, size_x)
+    return x + width / 2, y + height / 2
 
 
 def _landscape(chunks: dict) -> int:
@@ -1019,10 +1051,11 @@ def _production(slots, cargo_name) -> list[Production]:
     return out
 
 
-def _read_towns(chunks, names, cargo_name, snap: Snapshot) -> None:
+def _read_towns(chunks, names, cargo_name, snap: Snapshot, size_x: int = 0) -> None:
     for index, row in chunks["CITY"].items():
         town = Town(index=index, name=names[index], is_city=bool(row.get("larger_town", 0)),
-                    cargo=_production(row.get("supplied", ()), cargo_name))
+                    cargo=_production(row.get("supplied", ()), cargo_name),
+                    position=_tile_centre(row.get("xy"), size_x))
         rated = row.get("have_ratings", 0)
         for company, rating in enumerate(row.get("ratings", ())[:_MAX_COMPANIES]):
             if rated >> company & 1:
@@ -1171,7 +1204,8 @@ def _read_houses(chunks, cache: NewGrfCache, snap: Snapshot) -> None:
                 count=len(tiles), delivered_last_month=last_month, delivered_year=year))
 
 
-def _read_industries(chunks, towns, cargo_name, snap: Snapshot, lang: Language = LANGUAGES["en"]) -> None:
+def _read_industries(chunks, towns, cargo_name, snap: Snapshot, lang: Language = LANGUAGES["en"],
+                     size_x: int = 0) -> None:
     custom_types = bool(chunks["IIDS"])   # an industry NewGRF redefines the types
     by_index = {town.index: town for town in snap.towns}
     accepting: dict[tuple[int, str, str], Acceptance] = {}
@@ -1188,6 +1222,8 @@ def _read_industries(chunks, towns, cargo_name, snap: Snapshot, lang: Language =
             name=lang.industry_name(town, type_name),
             type=type_name,
             cargo=_production(row.get("produced", ()), cargo_name),
+            position=_tile_centre(row.get("location.tile"), size_x,
+                                  row.get("location.w", 1), row.get("location.h", 1)),
         ))
         for slot in row.get("accepted", ()):
             cargo = slot.get("cargo", _INVALID_CARGO)
@@ -1233,7 +1269,7 @@ def _station_base(row: dict) -> Optional[dict]:
     return None
 
 
-def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot) -> None:
+def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot, size_x: int = 0) -> None:
     for index, row in chunks["STNN"].items():
         for normal in row.get("normal", ()):
             base = (normal.get("base") or [{}])[0]
@@ -1241,7 +1277,8 @@ def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot) ->
             station = Station(
                 company=base.get("owner", 0xFF), name=names[index],
                 facilities=tuple(word for bit, word in STATION_FACILITIES if bits & bit),
-                town=towns.get(base.get("town", 0) - 1, ""))
+                town=towns.get(base.get("town", 0) - 1, ""),
+                position=_tile_centre(base.get("xy"), size_x))
             for cargo_id, goods in enumerate(normal.get("goods", ())):
                 waiting = goods.get("cargo.reserved_count", 0)
                 for bucket in goods.get("cargo", ()):
@@ -1346,7 +1383,10 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
             crashed=bool(common.get("vehstatus", 0) & _VS_CRASHED),
             build_year=common.get("build_year", 0),
             order_list=order_ref,
+            broken_down=common.get("breakdown_ctr", 0) == 1,
         )
+        if "x_pos" in common and "y_pos" in common:
+            vehicle.position = (common["x_pos"] / _TILE_SIZE, common["y_pos"] / _TILE_SIZE)
         snap.vehicles.append(vehicle)
         by_list.setdefault((owner, vtype, order_ref), []).append(vehicle)
 
@@ -1409,6 +1449,14 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
             name = known.get(company) or f"Company {company + 1}"
         return f"game={_tag(game_tag)},company_id={company},company_name={_tag(name)}"
 
+    def where(position: Optional[tuple[float, float]]) -> str:
+        """The fields that put a row on the dashboards' map: the point the map
+        panel draws it at, and the tile to look for in the game."""
+        if position is None or snap.projection is None:
+            return ""
+        lon, lat = snap.projection.lonlat(*position)
+        return f",lon={lon:.5f},lat={lat:.5f},tile_x={int(position[0])}i,tile_y={int(position[1])}i"
+
     suffix = f" {ts}" if ts else ""
     out = []
 
@@ -1422,7 +1470,8 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
             f"reliability={v.reliability}i,breakdowns={v.breakdowns}i,"
             f"capacity={v.capacity}i,load={v.load}i,"
             f"stopped={int(v.stopped)}i,crashed={int(v.crashed)}i,"
-            f"build_year={v.build_year}i{suffix}")
+            f"broken_down={int(v.broken_down)}i,"
+            f"build_year={v.build_year}i{where(v.position)}{suffix}")
 
     for line in snap.lines:
         vs = line.vehicles
@@ -1453,14 +1502,14 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
             out.append(
                 f"openttd_station_cargo,{tags},cargo={_tag(c.cargo)} "
                 f"waiting={c.waiting}i,rating={c.rating}i,"
-                f"days_since_pickup={c.days_since_pickup}i{suffix}")
+                f"days_since_pickup={c.days_since_pickup}i{where(station.position)}{suffix}")
         out.append(
             f"openttd_station,{tags} "
             f"waiting={sum(c.waiting for c in station.cargo)}i,"
             f"cargo_types={len(station.cargo)}i,"
             f"rating_min={min(c.rating for c in station.cargo)}i,"
             f"rating_avg={round(sum(c.rating for c in station.cargo) / len(station.cargo))}i"
-            f"{suffix}")
+            f"{where(station.position)}{suffix}")
 
     for f in snap.finances:
         for category, (this_year, last_year) in f.expenses.items():
@@ -1482,13 +1531,14 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
         tags = f"{game},town={_tag(town.name)},town_id={town.index}"
         for p in town.cargo:
             out.append(f"openttd_town_cargo,{tags},cargo={_tag(p.cargo)} "
-                       f"{production(p)},is_city={int(town.is_city)}i{suffix}")
+                       f"{production(p)},is_city={int(town.is_city)}i{where(town.position)}{suffix}")
         for company, rating in town.ratings.items():
             out.append(f"openttd_town_rating,{company_tags(company)},town={_tag(town.name)},"
-                       f"town_id={town.index} rating={rating}i{suffix}")
+                       f"town_id={town.index} rating={rating}i{where(town.position)}{suffix}")
         if town.houses and snap.houses_known:
             out.append(f"openttd_town,{tags} population={town.population}i,"
-                       f"houses={town.houses}i,is_city={int(town.is_city)}i{suffix}")
+                       f"houses={town.houses}i,is_city={int(town.is_city)}i"
+                       f"{where(town.position)}{suffix}")
         for a in town.accepts:
             kind = "houses" if a.acceptor == HOUSES else "industry"
             out.append(
@@ -1503,7 +1553,7 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
             out.append(
                 f"openttd_industry_cargo,{game},industry={_tag(industry.name)},"
                 f"industry_id={industry.index},industry_type={_tag(industry.type)},"
-                f"cargo={_tag(p.cargo)} {production(p)}{suffix}")
+                f"cargo={_tag(p.cargo)} {production(p)}{where(industry.position)}{suffix}")
 
     out.append(
         f"openttd_savegame,{game} "
@@ -1520,6 +1570,13 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
 # ---------------------------------------------------------------------------
 # Watching the save directory
 # ---------------------------------------------------------------------------
+
+def map_directory(game_tag: str) -> str:
+    """The directory below ``OTTD_MAP_DIR`` a game's map is drawn into: its
+    tag, as the dashboards put it into the address of the picture."""
+    name = game_tag.replace("/", "_").replace("\\", "_")
+    return "_" if name in ("", ".", "..") else name
+
 
 def newest_save(save_dir: Path) -> Optional[Path]:
     """The most recently written ``*.sav`` below ``save_dir``."""
@@ -1546,6 +1603,7 @@ class SaveWatcher(threading.Thread):
 
     def __init__(self, save_dir: str, write: Callable[[list[str]], bool],
                  game_tag: str, *, newgrf_dir: Optional[str] = None, language: str = "en",
+                 map_dir: Optional[str] = None,
                  company_names: Optional[Callable[[], dict[int, str]]] = None,
                  timestamp: Callable[[float], int] = int,
                  poll_interval: float = 15.0,
@@ -1558,6 +1616,8 @@ class SaveWatcher(threading.Thread):
         if language not in LANGUAGES:
             raise SystemExit(f"OTTD_LANGUAGE must be one of: {', '.join(LANGUAGES)}")
         self.language = language
+        #: Where the picture of the map goes, one directory per game.
+        self.map_dir = Path(map_dir) / map_directory(game_tag) if map_dir else None
         self.company_names = company_names or dict
         self.timestamp = timestamp
         self.poll_interval = poll_interval
@@ -1613,4 +1673,22 @@ class SaveWatcher(threading.Thread):
         log.info("%s: %d vehicles on %d lines, %d stations, %d towns, %d industries (%d ms)",
                  path.name, len(snap.vehicles), len(snap.lines), len(snap.stations),
                  len(snap.towns), len(snap.industries), snap.parse_ms)
+        self.draw_map(snap)
         return True
+
+    def draw_map(self, snap: Snapshot) -> None:
+        """Draw the map the dashboards show their points on. The metrics are
+        written by now; a failure here only costs the picture."""
+        if self.map_dir is None:
+            return
+        if not snap.terrain or snap.projection is None:
+            log.warning("This savegame has no usable map; the map picture is not updated")
+            return
+        started = time.monotonic()
+        try:
+            changed = worldmap.write_tiles(snap.terrain, snap.projection, self.map_dir)
+        except OSError as exc:
+            log.warning("Cannot draw the map into %s: %s", self.map_dir, exc)
+            return
+        log.info("Map drawn into %s: %d tiles changed (%d ms)", self.map_dir, changed,
+                 int((time.monotonic() - started) * 1000))

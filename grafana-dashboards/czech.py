@@ -667,4 +667,77 @@ TEXT = {
     "How long the bridge needed to decompress and read each savegame.":
         "Jak dlouho bridge potřeboval na rozbalení a přečtení každé uložené hry.",
     "Read time": "Doba čtení",
+
+    # Map
+    "OpenTTD Map": "OpenTTD Mapa",
+    "Where on the map the problems are: full and badly rated stations, towns and industries nobody "
+    "carries anything from, and vehicles that lose money, break down or are worn out. Shows the newest "
+    "savegame. Needs the savegame reader with a map directory (OTTD_SAVE_DIR and OTTD_MAP_DIR).":
+        "Kde na mapě jsou problémy: plné a špatně hodnocené stanice, města a průmysl, odkud nikdo nic "
+        "nevozí, a vozidla, která prodělávají, mají poruchu nebo dosluhují. Ukazuje nejnovější uloženou "
+        "hru. Vyžaduje čtení uložených her se složkou pro mapu (OTTD_SAVE_DIR a OTTD_MAP_DIR).",
+    "Layers": "Vrstvy",
+    "Waiting heat map": "Heat mapa čekání",
+    "Traffic heat map": "Heat mapa provozu",
+    "Towns by": "Města podle",
+    "Passengers": "Cestující",
+    "Mail": "Pošta",
+    "Vehicles by": "Vozidla podle",
+    "Life left": "Zbývající životnost",
+    "Map version": "Verze mapy",
+    "Game map": "Herní mapa",
+    "Map": "Mapa",
+    "The game map as the newest savegame has it, with the layers chosen above. Circles are stations: "
+    "the larger, the more is waiting; the colour is the worst rating. Squares are towns and triangles "
+    "industries: the larger, the more they produce; red ones have nothing carried away, amber ones "
+    "less than half. Stars are vehicles, coloured by what Vehicles by says. The heat maps show where "
+    "cargo piles up and where vehicles crowd. Point at anything for its numbers; scroll to zoom.":
+        "Herní mapa podle nejnovější uložené hry s vrstvami zvolenými nahoře. Kolečka jsou stanice: čím "
+        "větší, tím víc toho čeká; barva je nejhorší hodnocení. Čtverce jsou města a trojúhelníky "
+        "průmysl: čím větší, tím víc produkují; z červených se neodváží nic, z oranžových méně než "
+        "polovina. Hvězdičky jsou vozidla, obarvená podle volby Vozidla podle. Heat mapy ukazují, kde se "
+        "hromadí náklad a kde se tlačí vozidla. Najetím na cokoli zobrazíš čísla; kolečkem myši "
+        "přiblížíš.",
+    "Stations whose worst rating for the selected cargo is below 38 %, which the game calls poor or "
+    "worse.":
+        "Stanice, jejichž nejhorší hodnocení pro vybraný náklad je pod 38 %, což hra označuje jako slabé "
+        "nebo horší.",
+    "Towns without service": "Města bez obsluhy",
+    "Towns that generated the cargo chosen under Towns by in the last twelve months and had none of it "
+    "carried.":
+        "Města, která za posledních dvanáct měsíců vytvořila náklad zvolený v Města podle a nic z něj "
+        "nebylo odvezeno.",
+    "Industries without service": "Průmysl bez obsluhy",
+    "Industries that produced the selected cargo in the last twelve months and had none of it carried.":
+        "Průmysl, který za posledních dvanáct měsíců vyrobil vybraný náklad a nic z něj nebylo odvezeno.",
+    "Vehicles losing money": "Prodělávající vozidla",
+    "Vehicles at least two years old that made a loss in the last finished game year.":
+        "Vozidla stará aspoň dva roky, která byla v posledním dokončeném herním roce ve ztrátě.",
+    "Broken down now": "Právě v poruše",
+    "Vehicles standing still with a breakdown at the moment of the snapshot.":
+        "Vozidla, která v okamžiku snímku stála kvůli poruše.",
+    "Broken down": "Porucha",
+    "Now": "Teď",
+    "Generated per year": "Vytvořeno za rok",
+    "Needs attention": "Vyžaduje pozornost",
+    "Worth watching": "Ke sledování",
+    "Fine": "V pořádku",
+    "Show details": "Zobrazit podrobnosti",
+    "Stations to look at": "Stanice k řešení",
+    "The selected stations, fullest first, with their worst rating for the selected cargo. Click a "
+    "name for the station's details.":
+        "Vybrané stanice od nejplnější, s nejhorším hodnocením pro vybraný náklad. Kliknutím na název "
+        "zobrazíš podrobnosti stanice.",
+    "Nothing carried away": "Nic se neodváží",
+    "Towns and industries that produced something in the last twelve months and had none of it "
+    "carried, largest first. Towns count the cargo chosen under Towns by.":
+        "Města a průmysl, které za posledních dvanáct měsíců něco vyprodukovaly a nic z toho nebylo "
+        "odvezeno, od největších. U měst se počítá náklad zvolený v Města podle.",
+    "Place": "Místo",
+    "Per year": "Za rok",
+    "Vehicles to look at": "Vozidla k řešení",
+    "Vehicles that need attention or are worth watching by what Vehicles by says: a loss last year, "
+    "low reliability or little life left.":
+        "Vozidla, která podle volby Vozidla podle vyžadují pozornost nebo stojí za sledování: loňská "
+        "ztráta, nízká spolehlivost nebo málo zbývající životnosti.",
 }

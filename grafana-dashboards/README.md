@@ -20,6 +20,7 @@ All sets can be installed side by side; their UIDs and tags differ (`openttd-lin
 | File | Dashboard | Answers | Data source |
 | --- | --- | --- | --- |
 | `openttd-overview.json` | OpenTTD Overview | How is the server and every company doing right now? | Admin port |
+| `openttd-map.json` | OpenTTD Map | Where on the map are the problems? Stations by waiting cargo and rating, towns and industries by what is carried away, vehicles by profit, reliability or life left, and heat maps of waiting cargo and traffic. Filters: layers, cargo, station type, vehicle type, industry cargo. | Savegame, map picture |
 | `openttd-lines.json` | OpenTTD Lines | Which lines lose money, and which vehicles on them? Filters: vehicle type, line name. | Savegame |
 | `openttd-stations.json` | OpenTTD Stations | Where do passengers and cargo pile up? Which stations are served badly? Filters: cargo, station type (for example only airports), station or town name. | Savegame |
 | `openttd-finances.json` | OpenTTD Finances | Which transport type pays for itself, and where does the rest of the money go? | Savegame |
@@ -75,6 +76,35 @@ Grafana's file provisioning cannot put a folder inside another one. To collect t
 under one folder, create it in Grafana (say *OpenTTD*) and move the folders into it. They
 are found by their `folderUid`, so the dashboards follow them to the new place and stay
 there.
+
+## Map
+
+*OpenTTD Map* draws on the picture of the game map that the bridge writes when
+`OTTD_MAP_DIR` is set and Grafana serves from its `public` directory; see
+[Map](../README.md#map) for the two volumes this takes. Positions are reported by the
+bridge since version 2.7.0, so the map shows savegames read from then on.
+
+*Layers* chooses what is drawn. Each kind has its own shape, so it can be told apart
+without the colour:
+
+| Layer | Shape | Size | Colour |
+| --- | --- | --- | --- |
+| Stations | Circle | Cargo waiting | Worst rating: red below 38 %, amber below 50 % |
+| Towns | Square | Passengers or mail generated per year (*Towns by*) | Share carried: red none, amber under half |
+| Industries | Triangle | Cargo produced per year | Share carried: red none, amber under half |
+| Vehicles | Star | | *Vehicles by*: profit last year, reliability or life left |
+| Waiting heat map | | | Where the selected cargo piles up |
+| Traffic heat map | | | Where vehicles crowd |
+
+Pointing at a shape shows its numbers, and its name links to the dashboard with the
+details. The lists beside the map are not affected by *Layers*.
+
+The dashboards load the picture from `/public/maps/openttd/<game>/...`. For a Grafana
+that is served below a path, or a picture that is served from elsewhere, give the place:
+
+```sh
+python grafana-dashboards/generate.py --map-url /grafana/public/maps/openttd
+```
 
 ## Changing the dashboards
 

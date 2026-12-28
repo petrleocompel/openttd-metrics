@@ -32,6 +32,9 @@ Configuration (environment variables):
     OTTD_LANGUAGE      Language of the names the game    (default: en)
                        makes up itself, such as default
                        station and vehicle names: en, cs
+    OTTD_MAP_DIR       Directory to draw the game map    (default: unset)
+                       into, as tiles for the Map
+                       dashboard; Grafana must serve it
     SAVE_POLL_INTERVAL Seconds between checks for a new  (default: 15)
                        savegame
 
@@ -66,7 +69,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-__version__ = "2.6.0"
+__version__ = "2.7.0"
 
 
 # ---------------------------------------------------------------------------
@@ -650,6 +653,7 @@ class BridgeConfig:
     save_dir: str = ""
     newgrf_dir: str = ""
     language: str = "en"
+    map_dir: str = ""
     save_poll_interval: float = 15
 
     @classmethod
@@ -681,6 +685,7 @@ class BridgeConfig:
             save_dir=os.getenv("OTTD_SAVE_DIR", "").strip(),
             newgrf_dir=os.getenv("OTTD_NEWGRF_DIR", "").strip(),
             language=os.getenv("OTTD_LANGUAGE", "").strip().lower() or "en",
+            map_dir=os.getenv("OTTD_MAP_DIR", "").strip(),
             save_poll_interval=max(float(os.getenv("SAVE_POLL_INTERVAL", "15")), 1),
         )
 
@@ -1099,6 +1104,7 @@ def main() -> None:
             bridge_cfg.game_tag,
             newgrf_dir=bridge_cfg.newgrf_dir or None,
             language=bridge_cfg.language,
+            map_dir=bridge_cfg.map_dir or None,
             company_names=client.company_names,
             timestamp=writer.timestamp,
             poll_interval=bridge_cfg.save_poll_interval,

@@ -103,10 +103,17 @@ MONEY_FIELDS = {
     LINE: ["profit_this_year", "profit_last_year", "value", "worst_vehicle_profit"],
     EXP: ["this_year", "last_year"],
 }
+#: A vehicle younger than this many days has not had a full year to earn
+#: anything (savegame.VEHICLE_PROFIT_MIN_AGE).
+VEHICLE_YOUNG = 730
 TOWN, IND, ACC = "openttd_town_cargo", "openttd_industry_cargo", "openttd_town_acceptance"
 #: What a station can consist of: the word in the "facilities" tag and its name.
 FACILITIES = (("train", "Train station"), ("lorry", "Lorry station"), ("bus", "Bus stop"),
               ("airport", "Airport"), ("dock", "Harbour"))
+
+# A station lists what it has as "train+bus". Rows written before the bridge
+# reported that have no such tag; they pass as long as no type is chosen.
+STATION_TYPE = '(if exists r.facilities then r.facilities else "") =~ /(^|\\+)(${stype:regex})(\\+|$)/'
 
 #: The sets of dashboards: (directory, single company, language).
 VARIANTS = (("multi-company", False, "en"), ("single-company", True, "en"),
@@ -218,6 +225,18 @@ def localize(measurement: str) -> str:
 SINGLE = False
 
 
+def variant_suffix() -> str:
+    """What sets the uid of a dashboard apart from the same one in another set."""
+    return ("-single" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
+
+
+def link_to(dashboard: str, variable: str) -> list[dict]:
+    """A data link from a name to another dashboard of the same set, filtered by that name."""
+    return [{"title": L("Show details"), "targetBlank": False,
+             "url": f"/d/{dashboard}{variant_suffix()}?var-{variable}=${{__value.text:percentencode}}"
+                    "&var-game=${game}&${__url_time_range}"}]
+
+
 def t(several: str, single: str) -> str:
     """Pick the wording for the current variant."""
     return single if SINGLE else several
@@ -227,18 +246,19 @@ def company_filter() -> str:
     return "" if SINGLE else ' and r.company_name =~ /^(${company:regex})$/'
 
 
-def in_currency(fields, money):
-    """Flux that converts the ``money`` fields among ``fields`` (all, if empty) from pounds."""
+def in_currency(fields, money, floats=False):
+    """Flux that converts the ``money`` fields among ``fields`` (all, if empty) from pounds.
+    ``floats`` says the values have been made floats by then."""
     convert = [f for f in money if not fields or f in fields]
     if RATE == 1 or not convert:
         return ""
-    value = f"r._value * {RATE}"
+    value = f"r._value * {float(RATE) if floats else RATE}"
     if fields and len(convert) < len(fields) or not fields:
         value = "if " + " or ".join(f'r._field == "{f}"' for f in convert) + f" then {value} else r._value"
     return f"  |> map(fn: (r) => ({{r with _value: {value}}}))\n"
 
 
-def source(measurement, fields, extra="", company=True, where=""):
+def source(measurement, fields, extra="", company=True, where="", convert=True):
     """Flux up to and including the filter on measurement, game, fields and company.
     Money comes out in the chosen currency.
 
@@ -250,7 +270,7 @@ def source(measurement, fields, extra="", company=True, where=""):
         cond += " and (" + " or ".join(f'r._field == "{f}"' for f in fields) + ")"
     return (RANGE + f"  |> filter(fn: (r) => {cond}{company_filter() if company else ''}{extra})\n"
             + (f"  |> filter(fn: (r) => {where})\n" if where else "")
-            + in_currency(fields, MONEY_FIELDS.get(measurement, [])))
+            + (in_currency(fields, MONEY_FIELDS.get(measurement, [])) if convert else ""))
 
 
 def latest(measurement, fields, extra="", imports="", company=True, where=""):
@@ -426,6 +446,37 @@ class Dashboard:
                             "indexByName": {c: i for i, (c, _, _, _) in enumerate(columns)},
                             "renameByName": {c: header for c, header, _, _ in columns}}}])
 
+    def worldmap(self, title, x, y, w, h, description, layers, overrides):
+        """A map of the game world. ``layers``: dicts with ``kind`` ("markers" or
+        "heatmap"), ``name``, ``query`` and the layer's ``config``, bottom first.
+        ``overrides``: (field name, properties) for what the layers show."""
+        hidden = {"id": "custom.hideFrom", "value": {"tooltip": True, "viz": False, "legend": False}}
+        panel = self.add(
+            "geomap", title, x, y, w, h, layers[0]["query"], description,
+            fieldConfig={
+                "defaults": {"custom": {"hideFrom": {"tooltip": False, "viz": False, "legend": False}},
+                             "color": {"mode": "thresholds"}, "decimals": 0, "mappings": [],
+                             "thresholds": {"mode": "absolute", "steps": [{"color": BLUE, "value": None}]}},
+                "overrides": [{"matcher": {"id": "byName", "options": name}, "properties": properties}
+                              for name, properties in list(overrides) + [("lon", [hidden]), ("lat", [hidden])]]},
+            options={
+                # The picture is the whole world of the web map; see worldmap.py.
+                "view": {"id": "coords", "lat": 0, "lon": 0, "zoom": 2.25, "maxZoom": 9, "allLayers": True,
+                         "noRepeat": True},
+                "controls": {"showZoom": True, "mouseWheelZoom": True, "showAttribution": False,
+                             "showScale": False, "showMeasure": False, "showDebug": False},
+                "basemap": {"type": "xyz", "name": L("Game map"), "noRepeat": True, "config": {
+                    "url": MAP_URL + "/${game:percentencode}/{z}/{x}/{y}.png?v=${mapversion}",
+                    "attribution": "OpenTTD", "minZoom": 0, "maxZoom": MAP_ZOOM}},
+                "layers": [{"type": layer["kind"], "name": L(layer["name"]), "tooltip": layer["kind"] == "markers",
+                            "filterData": {"id": "byRefId", "options": chr(65 + i)},
+                            "location": {"mode": "coords", "latitude": "lat", "longitude": "lon"},
+                            "config": layer["config"]} for i, layer in enumerate(layers)],
+                "tooltip": {"mode": "details"}})
+        panel["targets"] = [{"refId": chr(65 + i), "datasource": DS, "query": finish(layer["query"])}
+                            for i, layer in enumerate(layers)]
+        return panel
+
     @staticmethod
     def _colors(colors):
         return [{"matcher": {"id": "byName", "options": L(name)},
@@ -456,12 +507,20 @@ class Dashboard:
                 tag, f', predicate: (r) => r._measurement == "{measurement}" and r.game == "${{game}}"'),
                 names=names)
 
-        def custom_variable(name, label, choices, multi):
+        def custom_variable(name, label, choices, multi, chosen=None):
+            """``chosen`` are the values a multiple choice starts with, instead of all."""
             choices = [(L(text), value) for text, value in choices]
             options = [{"selected": False, "text": text, "value": value} for text, value in choices]
             variable = {"name": name, "label": L(label), "type": "custom", "hide": 0, "multi": multi,
                         "includeAll": multi, "query": ",".join(f"{text} : {value}" for text, value in choices)}
-            if multi:
+            if multi and chosen:
+                for option in options:
+                    option["selected"] = option["value"] in chosen
+                picked = [o for o in options if o["selected"]]
+                variable.update(allValue=".*", options=[{"selected": False, "text": "All", "value": "$__all"}] + options,
+                                current={"selected": True, "text": [o["text"] for o in picked],
+                                         "value": [o["value"] for o in picked]})
+            elif multi:
                 variable.update(allValue=".*", current={"selected": True, "text": ["All"], "value": ["$__all"]},
                                 options=[{"selected": True, "text": "All", "value": "$__all"}] + options)
             else:
@@ -494,6 +553,15 @@ class Dashboard:
             "minpop": lambda: custom_variable("minpop", "Population", [("Any", "0")] + [
                 (f"{n:,}".replace(",", " ") + " or more", str(n)) for n in (500, 1000, 2000, 5000)], False),
             "town": lambda: text_variable("town", "Town name contains"),
+            "layer": lambda: custom_variable("layer", "Layers", [(label, value) for value, label in LAYERS],
+                                             True, chosen=("stations", "waiting", "vehicles")),
+            "towncargo": lambda: custom_variable("towncargo", "Towns by",
+                                                 [("Passengers", "Passengers"), ("Mail", "Mail")], False),
+            "vehby": lambda: custom_variable("vehby", "Vehicles by", [
+                ("Profit last year", "profit"), ("Reliability", "reliability"), ("Life left", "age")], False),
+            # Changes with every savegame, so that the browser fetches the new picture of the map.
+            "mapversion": lambda: {
+                **query_variable("mapversion", "Map version", MAP_VERSION, multi=False), "hide": 2},
         }
         variables = [
             {"name": "datasource", "label": L("Data source"), "type": "datasource", "query": "influxdb",
@@ -505,7 +573,7 @@ class Dashboard:
                 "company", "Company", tags % ("company_name", ', predicate: (r) => r.game == "${game}"')))
         variables += [known[name]() for name in self.variables if name != "nocompany"]
 
-        suffix = ("-single" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
+        suffix = variant_suffix()
         tag = "openttd" + ("-single-company" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
         return {
             "uid": self.name + suffix, "title": L(self.title), "tags": [tag],
@@ -784,10 +852,7 @@ def stations():
         "panel: the cargo, what the station consists of (choose Airport to see only stations with an airport) "
         "and a part of the name of the station or of its town. Needs the savegame reader (OTTD_SAVE_DIR).",
         ["cargo", "stype", "station"])
-    # A station lists what it has as "train+bus". Rows written before the bridge
-    # reported that have neither tag; they pass as long as no type is chosen.
-    chosen = ('(if exists r.facilities then r.facilities else "") =~ /(^|\\+)(${stype:regex})(\\+|$)/'
-              ' and (r.station =~ /(?i)${station:regex}/'
+    chosen = (STATION_TYPE + ' and (r.station =~ /(?i)${station:regex}/'
               ' or (if exists r.town then r.town else "") =~ /(?i)${station:regex}/)')
 
     def now(fields, extra=""):
@@ -1566,7 +1631,287 @@ def acceptance():
     return d
 
 
-DASHBOARDS = (overview, lines, stations, finances, fleet, opportunities, cargo, acceptance, company, server)
+# =============================================================================
+# Map: where on the map the problems are
+# =============================================================================
+
+#: Where Grafana serves the picture of the map that the bridge draws into
+#: OTTD_MAP_DIR; ``--map-url`` changes it.
+MAP_URL = "/public/maps/openttd"
+#: The deepest zoom level the bridge draws (worldmap.MAX_ZOOM).
+MAP_ZOOM = 4
+#: What the map can show: the value of the Layers variable and its name.
+LAYERS = (("stations", "Stations"), ("waiting", "Waiting heat map"), ("towns", "Towns"),
+          ("industries", "Industries"), ("vehicles", "Vehicles"), ("traffic", "Traffic heat map"))
+MAP_VERSION = ('from(bucket: "openttd")\n  |> range(start: -30d)\n'
+               '  |> filter(fn: (r) => r._measurement == "openttd_savegame" and r._field == "vehicles"'
+               ' and r.game == "${game}")\n  |> last()\n'
+               "  |> map(fn: (r) => ({_value: string(v: uint(v: r._time) / uint(v: 1000000000))}))")
+SHARE_STEPS = [{"color": RED, "value": None}, {"color": AMBER, "value": 0.0001}, {"color": OK, "value": 0.5}]
+STATE_STEPS = [{"color": RED, "value": None}, {"color": AMBER, "value": 1}, {"color": OK, "value": 2}]
+
+
+def on_layer(layer):
+    """Flux that lets rows through only while that layer of the map is switched on."""
+    return f'  |> filter(fn: (r) => "{layer}" =~ /^(${{layer:regex}})$/)\n' if layer else ""
+
+
+def as_points(keys, money=""):
+    """Finish a query for the map: one table of floats, since a position is a
+    fraction, with a row per ``keys`` and only what the bridge gave a position.
+    ``money`` is the Flux that converts the currency once the values are floats."""
+    return ("  |> toFloat()\n" + money + "  |> group()\n"
+            f'  |> pivot(rowKey: {json.dumps(keys)}, columnKey: ["_field"], valueColumn: "_value")\n'
+            "  |> filter(fn: (r) => exists r.lon and exists r.lat)\n")
+
+
+def placed(measurement, fields, keys, layer=None, extra="", company=True, where=""):
+    """The newest snapshot as points on the map: a row per ``keys`` with a
+    column per field, and ``lon`` and ``lat``."""
+    fields = list(fields) + ["lon", "lat"]
+    return (SNAPSHOT + source(measurement, fields, extra, company, where, convert=False)
+            + "  |> filter(fn: (r) => r._time == snapshot)\n" + on_layer(layer) + localize(measurement)
+            + as_points(keys, in_currency(fields, MONEY_FIELDS.get(measurement, []), floats=True)))
+
+
+def gathered(keys, sums, least=(), most=()):
+    """Flux that folds the rows of one place into one: ``sums`` are added up,
+    the lowest of ``least`` and the highest of ``most`` kept, cargoes listed."""
+    sums, least, most = list(sums), list(least), list(most)
+    start = [f"{c}: 0.0" for c in sums + most] + [f"{c}: 1000000.0" for c in least]
+    step = ([f"{c}: accumulator.{c} + r.{c}" for c in sums]
+            + [f"{c}: if r.{c} < accumulator.{c} then r.{c} else accumulator.{c}" for c in least]
+            + [f"{c}: if r.{c} > accumulator.{c} then r.{c} else accumulator.{c}" for c in most])
+    return (f"  |> group(columns: {json.dumps(keys)})\n"
+            "  |> reduce(\n"
+            f'      identity: {{{", ".join(start)}, lon: 0.0, lat: 0.0, cargo: ""}},\n'
+            "      fn: (r, accumulator) => ({\n"
+            + "".join(f"          {line},\n" for line in step)
+            + "          lon: r.lon,\n          lat: r.lat,\n"
+              '          cargo: if accumulator.cargo == "" then r.cargo else accumulator.cargo + ", " + r.cargo,\n'
+              "      }),\n  )\n  |> group()\n")
+
+
+def world_map():
+    d = Dashboard(
+        "openttd-map", "OpenTTD Map",
+        "Where on the map the problems are: full and badly rated stations, towns and industries nobody "
+        "carries anything from, and vehicles that lose money, break down or are worn out. Shows the newest "
+        "savegame. Needs the savegame reader with a map directory (OTTD_SAVE_DIR and OTTD_MAP_DIR).",
+        ["layer", "cargo", "stype", "type", "vehby", "towncargo", "icargo", "mapversion"])
+    year = ["produced_year", "transported_year"]
+    vehicle_keys = ["company_name", "vehicle_type", "vehicle", "line", "cargo"]
+
+    # --- what each layer shows -------------------------------------------------
+    def station_points(layer=None):
+        return (placed(STATION_CARGO, ["waiting", "rating", "days_since_pickup"],
+                       ["company_name", "station", "facilities", "town", "cargo"], layer, CARGO,
+                       where=STATION_TYPE)
+                + gathered(["company_name", "station", "facilities", "town"],
+                           ["waiting"], least=["rating"], most=["days_since_pickup"]))
+
+    def town_points(layer=None):
+        # The position and what a town generates come from one measurement,
+        # the population, where the bridge knows it, from another.
+        wanted = " or ".join(f'r._field == "{f}"' for f in year + ["lon", "lat"])
+        return (SNAPSHOT + RANGE
+                + f'  |> filter(fn: (r) => r.game == "${{game}}" and ((r._measurement == "{TOWN}"'
+                  f' and r.cargo == "${{towncargo}}" and ({wanted}))'
+                  ' or (r._measurement == "openttd_town" and r._field == "population")))\n'
+                  "  |> filter(fn: (r) => r._time == snapshot)\n" + on_layer(layer)
+                + as_points(["town", "town_id"])
+                + "  |> map(fn: (r) => ({r with\n"
+                  "      population: if exists r.population then r.population else 0.0,\n"
+                  "      share: if r.produced_year > 0.0 then r.transported_year / r.produced_year else 0.0,\n"
+                  "  }))\n")
+
+    def industry_points(layer=None):
+        return (placed(IND, year, ["industry", "industry_id", "industry_type", "cargo"], layer, ICARGO,
+                       company=False)
+                + gathered(["industry", "industry_id"], year)
+                + "  |> map(fn: (r) => ({r with share: if r.produced_year > 0.0 then "
+                  "r.transported_year / r.produced_year else 0.0}))\n")
+
+    def vehicle_points(layer=None):
+        # 0 needs attention, 1 is worth watching, 2 is fine. A vehicle in its
+        # first two years has not had a full year to earn anything yet.
+        state = ('if "${vehby}" == "profit" then (if r.profit_last_year >= 0.0 then 2.0'
+                 f" else if r.age_days < {VEHICLE_YOUNG}.0 then 1.0 else 0.0)"
+                 ' else if "${vehby}" == "reliability" then (if r.reliability < 50.0 then 0.0'
+                 " else if r.reliability < 70.0 then 1.0 else 2.0)"
+                 " else (if r.age_days >= r.max_age_days then 0.0"
+                 " else if r.max_age_days - r.age_days < 730.0 then 1.0 else 2.0)")
+        return (placed(VEH, ["profit_last_year", "reliability", "age_days", "max_age_days", "load", "capacity",
+                             "broken_down", "stopped", "crashed"], vehicle_keys, layer, TYPE)
+                + "  |> map(fn: (r) => ({r with\n"
+                  f"      state: {state},\n"
+                  "      left: (r.max_age_days - r.age_days) / 365.25,\n"
+                  f"      now: if r.crashed > 0.0 then {quoted('Crashed')}"
+                  f" else if exists r.broken_down and r.broken_down > 0.0 then {quoted('Broken down')}"
+                  f" else if r.stopped > 0.0 then {quoted('Stopped')} else {quoted('Running')},\n"
+                  "  }))\n")
+
+    def columns(pairs):
+        """Flux that names the columns the way the map's tooltip shows them."""
+        return ("  |> map(fn: (r) => ({" + ", ".join(f"{quoted(name)}: {expr}" for name, expr in pairs)
+                + ", lon: r.lon, lat: r.lat}))\n")
+
+    # --- the numbers above the map --------------------------------------------
+    d.stat("Poor ratings", 0,
+           station_points() + '  |> filter(fn: (r) => r.rating < 38.0)\n  |> count(column: "rating")\n',
+           "Stations whose worst rating for the selected cargo is below 38 %, which the game calls poor "
+           "or worse.", no_value="0", thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
+    d.stat("Waiting now", 3, latest(STATION_CARGO, ["waiting"], CARGO, where=STATION_TYPE) + "  |> sum()\n",
+           "Units of the selected cargo waiting at the selected stations.", unit="short", no_value="0")
+    d.stat("Towns without service", 6,
+           town_points() + '  |> filter(fn: (r) => r.transported_year == 0.0)\n'
+                           '  |> count(column: "produced_year")\n',
+           "Towns that generated the cargo chosen under Towns by in the last twelve months and had none "
+           "of it carried.", no_value="0")
+    d.stat("Industries without service", 9,
+           industry_points() + '  |> filter(fn: (r) => r.transported_year == 0.0)\n'
+                               '  |> count(column: "produced_year")\n',
+           "Industries that produced the selected cargo in the last twelve months and had none of it "
+           "carried.", no_value="0")
+    d.stat("Vehicles losing money", 12,
+           pivoted(VEH, ["profit_last_year", "age_days"], vehicle_keys, TYPE)
+           + f"  |> filter(fn: (r) => r.profit_last_year < 0 and r.age_days >= {VEHICLE_YOUNG})\n"
+             '  |> count(column: "age_days")\n',
+           "Vehicles at least two years old that made a loss in the last finished game year.",
+           no_value="0", thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
+    d.stat("Past their lifespan", 15,
+           pivoted(VEH, ["age_days", "max_age_days"], vehicle_keys, TYPE)
+           + '  |> filter(fn: (r) => r.age_days >= r.max_age_days)\n  |> count(column: "age_days")\n',
+           "Vehicles older than their design life. Their reliability keeps falling until they are replaced.",
+           no_value="0", thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
+    d.stat("Broken down now", 18,
+           latest(VEH, ["broken_down"], TYPE) + "  |> filter(fn: (r) => r._value > 0)\n  |> count()\n",
+           "Vehicles standing still with a breakdown at the moment of the snapshot.", no_value="0",
+           thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
+    d.snapshot_age()
+
+    # --- the map ------------------------------------------------------------
+    def marker(symbol, size_field, color_field, smallest, largest, opacity=0.85):
+        size = {"fixed": smallest, "min": smallest, "max": largest}
+        if size_field:
+            size["field"] = L(size_field)
+        return {"showLegend": False, "style": {
+            "color": {"field": L(color_field), "fixed": BLUE}, "opacity": opacity, "size": size,
+            "symbol": {"fixed": f"img/icons/marker/{symbol}.svg", "mode": "fixed"},
+            "symbolAlign": {"horizontal": "center", "vertical": "center"},
+            "rotation": {"fixed": 0, "min": -360, "max": 360, "mode": "mod"},
+            "textConfig": {"fontSize": 12, "offsetX": 0, "offsetY": 0, "textAlign": "center",
+                           "textBaseline": "middle"}}}
+
+    def heat(field, radius):
+        return {"weight": {"field": L(field), "fixed": 1, "min": 0, "max": 1}, "radius": radius, "blur": 18}
+
+    layers = [
+        {"kind": "heatmap", "name": "Waiting heat map", "config": heat("Waiting", 14),
+         "query": placed(STATION_CARGO, ["waiting"], ["company_name", "station", "cargo"], "waiting", CARGO,
+                         where=STATION_TYPE)
+                  + columns([("Waiting", "r.waiting")])},
+        {"kind": "heatmap", "name": "Traffic heat map", "config": heat("Vehicles", 9),
+         "query": placed(VEH, ["capacity"], vehicle_keys, "traffic", TYPE) + columns([("Vehicles", "1.0")])},
+        {"kind": "markers", "name": "Industries", "config": marker("triangle", "Produced per year", "Share", 5, 16),
+         "query": industry_points("industries")
+                  + columns([("Industry", "r.industry"), ("Cargo", "r.cargo"),
+                             ("Produced per year", "r.produced_year"), ("Carried", "r.transported_year"),
+                             ("Share", "r.share")])},
+        {"kind": "markers", "name": "Towns", "config": marker("square", "Generated per year", "Share", 5, 20),
+         "query": town_points("towns")
+                  + columns([("Town", "r.town"), ("Population", "r.population"),
+                             ("Generated per year", "r.produced_year"), ("Carried", "r.transported_year"),
+                             ("Share", "r.share")])},
+        {"kind": "markers", "name": "Stations", "config": marker("circle", "Waiting", "Rating", 5, 24),
+         "query": station_points("stations")
+                  + columns([("Station", "r.station"), ("Type", "facilityNames(v: r.facilities)"),
+                             ("Town", "r.town"), ("Cargo", "r.cargo"), ("Waiting", "r.waiting"),
+                             ("Rating", "r.rating"), ("Days since pickup", "r.days_since_pickup")])},
+        {"kind": "markers", "name": "Vehicles", "config": marker("star", None, "State", 7, 7, 1),
+         "query": vehicle_points("vehicles")
+                  + columns([("Vehicle", "r.vehicle"), ("Line", "r.line"), ("Cargo", "r.cargo"),
+                             ("State", "r.state"), ("Profit last year", "r.profit_last_year"),
+                             ("Reliability", "r.reliability"), ("Years left", "r.left"), ("Now", "r.now")])},
+    ]
+
+    def unit(name):
+        return {"id": "unit", "value": name}
+
+    def by_steps(steps):
+        return [{"id": "color", "value": {"mode": "thresholds"}},
+                {"id": "thresholds", "value": {"mode": "absolute", "steps": steps}}]
+
+    def scheme(name):
+        return [{"id": "color", "value": {"mode": name}}, {"id": "min", "value": 0}]
+
+    def link(dashboard, variable):
+        return [{"id": "links", "value": link_to(dashboard, variable)}]
+
+    states = [{"type": "value", "options": {
+        str(value): {"text": L(text), "color": color, "index": value}
+        for value, (text, color) in enumerate((("Needs attention", RED), ("Worth watching", AMBER), ("Fine", OK)))}}]
+    d.worldmap(
+        "Map", 0, 3, 16, 19,
+        "The game map as the newest savegame has it, with the layers chosen above. Circles are stations: "
+        "the larger, the more is waiting; the colour is the worst rating. Squares are towns and triangles "
+        "industries: the larger, the more they produce; red ones have nothing carried away, amber ones "
+        "less than half. Stars are vehicles, coloured by what Vehicles by says. The heat maps show where "
+        "cargo piles up and where vehicles crowd. Point at anything for its numbers; scroll to zoom.",
+        layers,
+        [(L("Rating"), [unit("percent"), {"id": "min", "value": 0}, {"id": "max", "value": 100}]
+          + by_steps(RATING_STEPS)),
+         (L("Waiting"), [unit("short")] + scheme("continuous-YlRd")),
+         (L("Vehicles"), scheme("continuous-BlPu") + [{"id": "max", "value": 1}]),
+         (L("Share"), [unit("percentunit"), {"id": "min", "value": 0}, {"id": "max", "value": 1}]
+          + by_steps(SHARE_STEPS)),
+         (L("State"), [{"id": "mappings", "value": states}] + by_steps(STATE_STEPS)),
+         (L("Profit last year"), [unit(MONEY)]), (L("Reliability"), [unit("percent")]),
+         (L("Years left"), [{"id": "decimals", "value": 1}]),
+         (L("Produced per year"), [unit("short")]), (L("Generated per year"), [unit("short")]),
+         (L("Carried"), [unit("short")]), (L("Population"), [unit("short")]),
+         (L("Station"), link("openttd-stations", "station")), (L("Town"), link("openttd-opportunities", "town")),
+         (L("Industry"), link("openttd-opportunities", "town")), (L("Vehicle"), link("openttd-fleet", "vehicle"))])
+
+    # --- the lists beside it ------------------------------------------------
+    d.table(
+        "Stations to look at", 16, 3, 8, 7,
+        station_points() + '  |> sort(columns: ["waiting"], desc: true)\n',
+        "The selected stations, fullest first, with their worst rating for the selected cargo. "
+        "Click a name for the station's details.",
+        [("station", "Station", None, link("openttd-stations", "station")),
+         ("waiting", "Waiting", "short", width(85)), ("rating", "Rating", "percent", gauge(RATING_STEPS))])
+    untouched = "  |> filter(fn: (r) => r.transported_year == 0.0)\n"
+    d.table(
+        "Nothing carried away", 16, 10, 8, 6,
+        SNAPSHOT
+        + "towns = " + town_points().removeprefix(SNAPSHOT).replace("\n", "\n  ").rstrip() + "\n  " + untouched
+        + f"    |> map(fn: (r) => ({{name: r.town, cargo: {cargo_of(chr(34) + '${towncargo}' + chr(34))}, "
+          "produced_year: r.produced_year}))\n\n"
+        + "industries = " + industry_points().removeprefix(SNAPSHOT).replace("\n", "\n  ").rstrip() + "\n  "
+        + untouched
+        + "    |> map(fn: (r) => ({name: r.industry, cargo: r.cargo, produced_year: r.produced_year}))\n\n"
+          "union(tables: [towns, industries])\n  |> group()\n"
+          '  |> sort(columns: ["produced_year"], desc: true)\n  |> limit(n: 200)\n',
+        "Towns and industries that produced something in the last twelve months and had none of it "
+        "carried, largest first. Towns count the cargo chosen under Towns by.",
+        [("name", "Place", None, link("openttd-opportunities", "town")), ("cargo", "Cargo", None, width(110)),
+         ("produced_year", "Per year", "short", width(90))])
+    d.table(
+        "Vehicles to look at", 16, 16, 8, 6,
+        vehicle_points() + "  |> filter(fn: (r) => r.state < 2.0)\n"
+                           '  |> sort(columns: ["state", "profit_last_year"])\n',
+        "Vehicles that need attention or are worth watching by what Vehicles by says: a loss last year, "
+        "low reliability or little life left.",
+        [("vehicle", "Vehicle", None, link("openttd-fleet", "vehicle")), ("line", "Line", None, None),
+         ("profit_last_year", "Profit last year", MONEY, COLOR_TEXT + width(120)),
+         ("state", "State", None, width(125) + [{"id": "mappings", "value": states},
+                                                {"id": "custom.cellOptions", "value": {"type": "color-text"}}])])
+    return d
+
+
+DASHBOARDS = (overview, world_map, lines, stations, finances, fleet, opportunities, cargo, acceptance,
+              company, server)
 
 
 def build_all(out: Path, single: bool, lang: str = "en") -> list[str]:
@@ -1610,6 +1955,7 @@ def convert_handmade(path: Path) -> str:
 
 
 def main() -> None:
+    global MAP_URL
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--currency", default=DEFAULT_CURRENCY, metavar="CODE",
                         help=f"currency to show money in (default {DEFAULT_CURRENCY}): "
@@ -1617,8 +1963,12 @@ def main() -> None:
     parser.add_argument("--rate", type=int, help="units of the currency per pound, instead of the game's rate")
     parser.add_argument("--unit", help='Grafana unit for money, instead of the default for the currency; '
                                        'for example "currency:financial:Kč:suffix" for unabbreviated amounts')
+    parser.add_argument("--map-url", default=MAP_URL, metavar="URL",
+                        help="where Grafana serves the map the bridge draws into OTTD_MAP_DIR "
+                             f"(default {MAP_URL})")
     args = parser.parse_args()
     set_currency(args.currency, args.rate, args.unit)
+    MAP_URL = args.map_url.rstrip("/")
     root = Path(__file__).resolve().parent
     print(f"Money in {args.currency.upper()}: pounds x {RATE}, Grafana unit {MONEY}")
     for folder, single, lang in VARIANTS:

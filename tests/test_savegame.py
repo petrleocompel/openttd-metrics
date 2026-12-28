@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import savegame as sg  # noqa: E402
+import worldmap  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -730,6 +731,75 @@ def test_map_of_the_wrong_size_is_ignored(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Positions and the map
+# ---------------------------------------------------------------------------
+
+PLACED_COMMON = COMMON + [("x_pos", "i32"), ("y_pos", "i32"), ("breakdown_ctr", "u8")]
+
+
+def placed_save(size: int = 64) -> bytes:
+    n = size * size
+    types = bytearray(n)
+    types[5 * size + 3] = 0x10          # a railway under the station sign
+    return savegame(
+        table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}}),
+        riff("MAPT", bytes(types)), riff("MAPH", bytes(n)), riff("MAP5", bytes(n)),
+        table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
+        table("CITY", CITY + [("xy", "u32")], {
+            0: {"name": "Alpha", "xy": 10 * size + 20, "have_ratings": 1, "ratings": [300] + [0] * 14,
+                "supplied": [{"cargo": 0, "history": months((0, 0), (5, 1))}]}}),
+        table("INDY", INDY + [("location.tile", "u32"), ("location.w", "u8"), ("location.h", "u8")], {
+            0: {"town": 1, "type": 0, "location.tile": 30 * size + 40, "location.w": 4, "location.h": 3,
+                "produced": [{"cargo": 1, "history": months((0, 0), (8, 2))}]}}),
+        table("STNN", STNN, {
+            0: {"facilities": 1, "normal": [{"base": [{"xy": 5 * size + 3, "town": 1, "name": "Halt", "owner": 0}],
+                                             "goods": [{"status": 2, "rating": 255}]}]}}),
+        table("VEHS", [("type", "u8"), ("train", [("common", PLACED_COMMON)])], {
+            # A vehicle counts sixteenths of a tile.
+            0: vehicle("train", unitnumber=1, owner=0, x_pos=16 * 3 + 8, y_pos=16 * 5 + 4, breakdown_ctr=1),
+            1: vehicle("train", unitnumber=2, owner=0, x_pos=0, y_pos=0, breakdown_ctr=2),
+        }, sparse=True),
+    )
+
+
+def test_everything_has_a_position(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(placed_save())
+    snap = sg.parse_snapshot(path)
+    assert snap.towns[0].position == (20.5, 10.5)
+    assert snap.industries[0].position == (42.0, 31.5)      # the middle of its 4 x 3 tiles
+    assert snap.stations[0].position == (3.5, 5.5)
+    assert [(v.position, v.broken_down) for v in snap.vehicles] == [((3.5, 5.25), True), ((0.0, 0.0), False)]
+    assert snap.terrain[5 * 64 + 3] == worldmap.RAIL and snap.terrain[0] == worldmap.LAND
+
+    lines = sg.snapshot_to_lines(snap, "g", "5")
+    lon, lat = snap.projection.lonlat(3.5, 5.5)
+    placed = f",lon={lon:.5f},lat={lat:.5f},tile_x=3i,tile_y=5i 5"
+    station = next(l for l in lines if l.startswith("openttd_station,"))
+    assert station.endswith("rating_avg=100i" + placed)
+    assert next(l for l in lines if l.startswith("openttd_station_cargo,")).endswith(placed)
+    train = next(l for l in lines if "vehicle=Train\\ #1," in l)
+    lon, lat = snap.projection.lonlat(3.5, 5.25)                     # on the station's tile
+    assert train.endswith(f"broken_down=1i,build_year=0i,lon={lon:.5f},lat={lat:.5f},tile_x=3i,tile_y=5i 5")
+    lon, lat = snap.projection.lonlat(20.5, 10.5)
+    town = f",lon={lon:.5f},lat={lat:.5f},tile_x=20i,tile_y=10i 5"
+    assert next(l for l in lines if l.startswith("openttd_town_cargo,")).endswith("is_city=0i" + town)
+    assert next(l for l in lines if l.startswith("openttd_town_rating,")).endswith("rating=300i" + town)
+    lon, lat = snap.projection.lonlat(42.0, 31.5)
+    assert next(l for l in lines if l.startswith("openttd_industry_cargo,")).endswith(
+        f"transported_year=2i,lon={lon:.5f},lat={lat:.5f},tile_x=42i,tile_y=31i 5")
+    # Positions are numbers with a decimal point, so the field is a float from the first write on.
+    assert all(part.split("=")[1].count(".") == 1 for l in lines for part in l.split(",")
+               if part.startswith(("lon=", "lat=")))
+
+
+def test_a_save_without_a_map_has_no_positions(save_path):
+    snap = sg.parse_snapshot(save_path)
+    assert snap.projection is None and snap.terrain == b""
+    assert not [l for l in sg.snapshot_to_lines(snap, "g", "5") if "lon=" in l or "tile_x=" in l]
+
+
+# ---------------------------------------------------------------------------
 # Line protocol
 # ---------------------------------------------------------------------------
 
@@ -800,13 +870,13 @@ def test_company_name_falls_back_to_the_savegame_then_a_number(save_path):
 # Watcher
 # ---------------------------------------------------------------------------
 
-def make_watcher(tmp_path, written, ok=True):
+def make_watcher(tmp_path, written, ok=True, map_dir=None):
     def write(lines):
         if ok is True or ok():
             written.append(lines)
             return True
         return False
-    return sg.SaveWatcher(str(tmp_path), write, "g", timestamp=lambda t: int(t * 1000))
+    return sg.SaveWatcher(str(tmp_path), write, "g", timestamp=lambda t: int(t * 1000), map_dir=map_dir)
 
 
 def age(path, seconds):
@@ -866,3 +936,42 @@ def test_watcher_retries_after_a_failed_write_but_not_a_bad_save(tmp_path):
     assert watcher.poll() is False
     assert watcher.poll() is False
     assert len(written) == 1
+
+
+def test_watcher_draws_the_map_after_the_metrics(tmp_path):
+    saves, maps = tmp_path / "save", tmp_path / "maps"
+    saves.mkdir()
+    written = []
+    watcher = make_watcher(saves, written, map_dir=str(maps))
+    path = saves / "autosave0.sav"
+    path.write_bytes(placed_save())
+    age(path, 10)
+    assert watcher.poll() is True
+    # One directory per game, named after its tag.
+    assert (maps / "g" / "0" / "0" / "0.png").read_bytes().startswith(b"\x89PNG")
+    assert len(list((maps / "g").rglob("*.png"))) == 341
+
+    # A save without a map leaves the picture alone.
+    path.write_bytes(sample_save())
+    age(path, 5)
+    assert watcher.poll() is True and len(written) == 2
+    assert len(list((maps / "g").rglob("*.png"))) == 341
+
+
+def test_a_map_that_cannot_be_drawn_does_not_hold_up_the_metrics(tmp_path):
+    saves, blocked = tmp_path / "save", tmp_path / "maps"
+    saves.mkdir()
+    blocked.write_text("not a directory")
+    written = []
+    watcher = make_watcher(saves, written, map_dir=str(blocked))
+    path = saves / "autosave0.sav"
+    path.write_bytes(placed_save())
+    age(path, 10)
+    assert watcher.poll() is True and len(written) == 1
+    assert watcher.poll() is False
+
+
+@pytest.mark.parametrize("tag, directory", [("default", "default"), ("my game", "my game"),
+                                            ("a/b\\c", "a_b_c"), ("..", "_"), ("", "_")])
+def test_map_directory(tag, directory):
+    assert sg.map_directory(tag) == directory
