@@ -136,7 +136,7 @@ All settings are environment variables.
 | `OTTD_APP_NAME` | `Metrics Bridge` | Name shown in the server's admin list. |
 | `METRICS_INTERVAL` | `15` | Seconds between polls of company metrics. `0` disables polling and forwards GameScript messages only. |
 | `OTTD_SAVE_DIR` | | Directory the server writes its savegames to. Enables the [savegame metrics](#savegame-metrics). |
-| `OTTD_NEWGRF_DIR` | | The server's NewGRF directory. Only needed when the game uses a town name or house NewGRF. |
+| `OTTD_NEWGRF_DIR` | | The server's NewGRF directory. Only needed when the game uses a town name, house or vehicle NewGRF. |
 | `OTTD_LANGUAGE` | `en` | Language of the names the game makes up itself, such as default station and vehicle names: `en` or `cs`. See [Names](#names). |
 | `OTTD_MAP_DIR` | | Directory to draw the game map into, for the *OpenTTD Map* dashboard. Grafana must serve it; see [Map](#map). |
 | `SAVE_POLL_INTERVAL` | `15` | Seconds between checks for a new savegame. |
@@ -170,7 +170,7 @@ services:
     image: ghcr.io/petrleocompel/openttd-metrics:latest
     environment:
       OTTD_SAVE_DIR: /openttd/save
-      OTTD_NEWGRF_DIR: /openttd/newgrf   # only for town name and house NewGRFs
+      OTTD_NEWGRF_DIR: /openttd/newgrf   # only for town name, house and vehicle NewGRFs
     volumes:
       - /path/to/openttd/save:/openttd/save:ro
       - /path/to/openttd/newgrf:/openttd/newgrf:ro
@@ -256,8 +256,11 @@ default) or `cs`:
 Lines without a group are named after their stations, so they follow the station names.
 A vehicle model is named as the game names it if it is one of the 256 models built into
 the game, and by the name a player gave it if it was renamed. The models of a vehicle
-NewGRF have their names inside the NewGRF, not in the savegame; they are reported as
-`Model #291`, the number being the one the game keeps the model under, in both languages.
+NewGRF have their names inside the NewGRF, not in the savegame, so the bridge reads them
+from the NewGRF (hence `OTTD_NEWGRF_DIR`, once more): in the language of `OTTD_LANGUAGE`
+if the NewGRF has the name in it, otherwise in the one it gives for every language or
+in English, as the game does. Without the NewGRF file such a model is reported as `Model #291`, the
+number being the one the game keeps the model under.
 Cargo names, industry types and vehicle types stay English in every language, because
 queries filter on them; the Czech dashboards translate those themselves.
 
@@ -361,6 +364,12 @@ the vehicle window; "last year" is the last finished game year.
 company has at least one vehicle of. A train counts for the model of the engine in
 front. Two models that carry the same name (a player can rename them) are reported as
 one.
+
+The models of a vehicle NewGRF get their names from the NewGRF file, which needs
+`OTTD_NEWGRF_DIR`: `Douglas DC-3` with it, `Model #291` without, here and in the
+`model` field of `openttd_vehicle`. The file is read once, when the first savegame is
+read, and only the names are kept. A name is a tag, so setting the directory on a
+running setup starts new series for these models; see [Names](#names).
 
 | Field | Description |
 | --- | --- |
@@ -569,6 +578,7 @@ on OpenTTD 16.
 | `Skipping ...: cannot decompress` | The save was read while the game was still writing it. The next save is picked up normally. |
 | `Town names come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then towns and stations are numbered. |
 | `Houses come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then town population and what houses accept are not reported; industries still are. |
+| `Vehicle models come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then the models of that NewGRF are reported as `Model #291`. |
 
 OpenTTD closes the admin connection without an error message when a login is rejected,
 so the bridge infers the reason from the point at which the connection was dropped.

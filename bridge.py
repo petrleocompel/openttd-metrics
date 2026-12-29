@@ -27,8 +27,9 @@ Configuration (environment variables):
                        station, town, industry and
                        expense metrics
     OTTD_NEWGRF_DIR    The server's NewGRF directory;    (default: unset)
-                       only needed when town names or
-                       houses come from a NewGRF
+                       only needed when town names,
+                       houses or vehicles come from a
+                       NewGRF
     OTTD_LANGUAGE      Language of the names the game    (default: en)
                        makes up itself, such as default
                        station and vehicle names: en, cs

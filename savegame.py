@@ -273,8 +273,10 @@ def _grf_text(raw: bytes) -> str:
                    and not 0xE000 <= ord(c) <= 0xF8FF)
 
 
-def _grf_pseudo_sprites(data: bytes) -> Iterable[bytes]:
-    """Yield the pseudo sprites (the "code") of a GRF file."""
+def _grf_pseudo_sprites(data: bytes, past_graphics: bool = False) -> Iterable[bytes]:
+    """Yield the pseudo sprites (the "code") of a GRF file. A version 1
+    container has its pictures between them; ``past_graphics`` reads on
+    behind those, which town names and houses never need."""
     v2_magic = b"\x00\x00GRF\x82\x0d\x0a\x1a\x0a"
     pos, size_len = 0, 2
     if data.startswith(v2_magic):
@@ -291,8 +293,33 @@ def _grf_pseudo_sprites(data: bytes) -> Iterable[bytes]:
             pos += size
         elif kind == 0xFD and size_len == 4:
             pos += size  # reference into the sprite section
+        elif past_graphics and size_len == 2:
+            pos = _skip_picture(data, pos + 7, kind, size - 8)   # 7 more bytes of size and offsets
+            if pos < 0:
+                return
         else:
             return  # a real sprite in a version 1 container: no town names past it
+
+
+def _skip_picture(data: bytes, pos: int, kind: int, size: int) -> int:
+    """Where the picture of a version 1 container ends that starts at ``pos``,
+    or -1 if it does not. ``size`` is what it unpacks to, so the packed data
+    has to be followed chunk by chunk (SkipSpriteData in spriteloader/grf.cpp)."""
+    if kind & 2:
+        return pos + size      # stored as it is
+    try:
+        while size > 0:
+            code = data[pos]
+            if code < 0x80:    # so many bytes follow literally
+                count = code or 0x80
+                pos += 1 + count
+            else:              # a repetition of earlier bytes, in two bytes
+                count = 32 - (code >> 3)
+                pos += 2
+            size -= count
+    except IndexError:
+        return -1
+    return pos if size == 0 else -1
 
 
 def parse_grf_town_names(data: bytes) -> Optional[GrfTownNames]:
@@ -528,6 +555,76 @@ def parse_grf_houses(data: bytes) -> Optional[GrfHouses]:
 
 
 # ---------------------------------------------------------------------------
+# NewGRF vehicle names (newgrf/newgrf_act4.cpp and newgrf_text.cpp, Action 04)
+# ---------------------------------------------------------------------------
+
+#: Features 00 to 03 of a GRF are the vehicle types, in the game's order.
+_GRF_VEHICLE_FEATURES = ("train", "road", "ship", "aircraft")
+# Language ids of a GRF (GRFLanguage in newgrf_text_type.h); 7F is "any language".
+GRF_AMERICAN, GRF_ENGLISH, GRF_CZECH, GRF_ANY_LANGUAGE = 0x00, 0x01, 0x15, 0x7F
+# A GRF before version 7 has a bit per language instead: these, and the two English ones.
+_GRF_OLD_LANGUAGES = (2, 3, 4)   # German, French, Spanish
+
+
+def parse_grf_vehicle_names(data: bytes, language: int = GRF_ENGLISH) -> dict[str, dict[int, str]]:
+    """The names a GRF gives its vehicles: vehicle type -> the GRF's own id of
+    the model -> name. ``language`` is the GRF language id wanted.
+
+    A name comes in as many languages as the GRF cares to give. The game shows
+    the one of its own language, else the one for any language, else the first
+    English one, and so does this; a name that exists only in other languages
+    is taken as it is, which is still the model's name. Texts a GRF defines
+    only under some condition (Action 07 and 09) are all read, the last one
+    wins. Only the texts are read: a set that names a model in a callback, or
+    by its parameters, is reported by what its texts say.
+    """
+    version = 8
+    #: (vehicle type, id) -> language id -> text, in the order the languages came.
+    texts: dict[tuple[str, int], dict[int, str]] = {}
+    for sprite in _grf_pseudo_sprites(data, past_graphics=True):
+        if len(sprite) >= 6 and sprite[0] == 0x08:
+            version = sprite[1]
+            continue
+        if len(sprite) < 5 or sprite[0] != 0x04 or sprite[1] >= len(_GRF_VEHICLE_FEATURES):
+            continue
+        vtype, lang, count = _GRF_VEHICLE_FEATURES[sprite[1]], sprite[2], sprite[3]
+        if lang & 0x80:
+            continue   # texts for the GRF's own use, numbered apart from its vehicles
+        if version >= 7:
+            languages = [lang]
+        elif lang & (1 << GRF_AMERICAN | 1 << GRF_ENGLISH):
+            languages = [GRF_ENGLISH]   # the game takes either for English
+        else:
+            languages = [bit for bit in _GRF_OLD_LANGUAGES if lang >> bit & 1]
+        first, pos = sprite[4], 5
+        if first == 0xFF:               # an "extended byte": FF and the id in two bytes
+            first, pos = int.from_bytes(sprite[5:7], "little"), 7
+        for number in range(first, first + count):
+            if pos >= len(sprite):
+                break
+            end = sprite.find(b"\0", pos)
+            end = len(sprite) if end < 0 else end
+            name = _grf_text(sprite[pos:end]).strip()
+            pos = end + 1
+            for found in languages:
+                texts.setdefault((vtype, number), {})[found] = name
+
+    names: dict[str, dict[int, str]] = {}
+    for (vtype, number), by_language in texts.items():
+        choice = by_language.get(language)
+        if choice is None:
+            choice = by_language.get(GRF_ANY_LANGUAGE)
+        if choice is None:
+            choice = next((text for found, text in by_language.items()
+                           if found in (GRF_ENGLISH, GRF_AMERICAN)), None)
+        if choice is None:
+            choice = next(iter(by_language.values()))
+        if choice:
+            names.setdefault(vtype, {})[number] = choice
+    return names
+
+
+# ---------------------------------------------------------------------------
 # Finding the NewGRF files a game uses
 # ---------------------------------------------------------------------------
 
@@ -571,6 +668,7 @@ class NewGrfCache:
         self.newgrf_dir = Path(newgrf_dir) if newgrf_dir else None
         self._town_names: dict[int, Optional[GrfTownNames]] = {}
         self._houses: dict[int, Optional[GrfHouses]] = {}
+        self._vehicle_names: dict[tuple[int, int], Optional[dict[str, dict[int, str]]]] = {}
 
     def town_names(self, grfid: int, filename: str = "") -> Optional[GrfTownNames]:
         if grfid not in self._town_names:
@@ -599,6 +697,26 @@ class NewGrfCache:
                     _swap32(grfid), self._where())
             self._houses[grfid] = houses
         return self._houses[grfid]
+
+    def vehicle_names(self, grfid: int, filename: str = "",
+                      language: int = GRF_ENGLISH) -> Optional[dict[str, dict[int, str]]]:
+        """The names of a GRF's vehicle models in a language (see
+        :func:`parse_grf_vehicle_names`), or ``None`` without the GRF. A
+        vehicle set is tens of megabytes; only its names are kept."""
+        key = (grfid, language)
+        if key not in self._vehicle_names:
+            found = self._find(grfid, filename)
+            names = parse_grf_vehicle_names(found[1], language) if found else None
+            if names is not None:
+                log.info("%d vehicle model names loaded from %s",
+                         sum(len(of_type) for of_type in names.values()), found[0])
+            else:
+                log.warning(
+                    "Vehicle models come from NewGRF %08x, which was not found%s; "
+                    "they are reported by number",
+                    _swap32(grfid), self._where())
+            self._vehicle_names[key] = names
+        return self._vehicle_names[key]
 
     def _where(self) -> str:
         return f" in {self.newgrf_dir}" if self.newgrf_dir else " (OTTD_NEWGRF_DIR is not set)"
@@ -703,7 +821,9 @@ class Language:
     industry_types: dict[str, str] = field(default_factory=dict)
     #: Vehicle type -> the names of the models built into the game, by their number.
     models: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    model: str = "Model #{index}"   # a model of a vehicle NewGRF, whose name is not in the savegame
+    model: str = "Model #{index}"   # a model of a vehicle NewGRF that could not be read
+    #: The language a NewGRF's own names are asked for in.
+    grf_language: int = GRF_ENGLISH
 
     def industry_name(self, town: str, type_name: str) -> str:
         return self.industry.format(town=town, type=self.industry_types.get(type_name, type_name)).strip()
@@ -721,7 +841,7 @@ LANGUAGES = {
         waypoint="Směrování {town} č. {index}", waypoint_no_town="Směrování č. {index}", town="Město č. {index}",
         vehicles={0: "Vlak #{unit}", 1: "Silniční vozidlo #{unit}", 2: "Loď #{unit}", 3: "Letadlo #{unit}"},
         group="Skupina {number}", no_orders="Bez příkazů", industry="{type} {town}",
-        models=engines.NAMES["cs"],
+        models=engines.NAMES["cs"], grf_language=GRF_CZECH,
         industry_types={
             "Coal Mine": "Uhelný důl", "Power Station": "Elektrárna", "Sawmill": "Pila", "Forest": "Les",
             "Oil Refinery": "Rafinerie", "Oil Rig": "Ropná plošina", "Factory": "Továrna",
@@ -1059,7 +1179,7 @@ def parse_snapshot(path: str | os.PathLike,
     _read_stations(chunks, stations, towns, packets, cargo_names, snap, size_x)
     network = routing.Network(size_x, size_y, chunks["MAPT"], chunks["MAPH"], chunks["MAP2"],
                               chunks["M3LO"], chunks["MAP5"], chunks["MAPE"])
-    _read_engines(chunks, snap, lang)
+    _read_engines(chunks, snap, lang, newgrfs)
     _read_vehicles(chunks, stations, packets, cargo_names, snap, lang,
                    _station_places(chunks, size_x), network)
     _read_finances(chunks, cargo_names, snap)
@@ -1587,23 +1707,37 @@ def _percent(reliability: int) -> int:
     return round(reliability * 100 / 65536)
 
 
-def _read_engines(chunks, snap: Snapshot, lang: Language = LANGUAGES["en"]) -> None:
+def _model_name(index: int, vtype: str, identity: dict, lang: Language, cache: NewGrfCache,
+                grf_files: dict[int, str]) -> str:
+    """What the game calls a model nobody renamed. ``identity`` says whose it
+    is: the game's own, or a NewGRF's under that NewGRF's number for it."""
+    built_in = lang.models.get(vtype, ())
+    number = identity.get("internal_id", 0)
+    grfid = identity.get("grfid", _NO_GRF)
+    if grfid != _NO_GRF:
+        names = cache.vehicle_names(grfid, grf_files.get(grfid, ""), lang.grf_language)
+        if names is None:
+            return lang.model.format(index=index)   # it may well have a name; it is not known
+        name = names.get(vtype, {}).get(number)
+        if name:
+            return name
+    # A model keeps the name the game has for its number until a NewGRF gives
+    # it another, also when a NewGRF changed everything else about it.
+    return built_in[number] if number < len(built_in) else lang.model.format(index=index)
+
+
+def _read_engines(chunks, snap: Snapshot, lang: Language = LANGUAGES["en"],
+                  cache: Optional[NewGrfCache] = None) -> None:
     """The vehicle models: ENGN has how each one ages, EIDS what it is."""
+    cache = cache or NewGrfCache(None)
+    grf_files = {row.get("ident.grfid"): row.get("filename", "") for row in chunks["NGRF"].values()}
     never_expire = any(row.get("vehicle.never_expire_vehicles", 0) for row in chunks["PATS"].values())
     for index, row in chunks["ENGN"].items():
         identity = chunks["EIDS"].get(index)
         vtype = VEHICLE_TYPES.get(identity.get("type")) if identity else None
         if vtype is None:
             continue
-        name = row.get("name", "")
-        if not name:
-            # The game names its own models; a NewGRF's names are in the NewGRF.
-            built_in = lang.models.get(vtype, ())
-            number = identity.get("internal_id", 0)
-            if identity.get("grfid", _NO_GRF) == _NO_GRF and number < len(built_in):
-                name = built_in[number]
-            else:
-                name = lang.model.format(index=index)
+        name = row.get("name", "") or _model_name(index, vtype, identity, lang, cache, grf_files)
         age = row.get("age", 0)
         rising = row.get("duration_phase_1", 0)
         best = row.get("reliability_max", 0)

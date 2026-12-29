@@ -1,6 +1,7 @@
 """Tests for the savegame reader, using savegames built in memory."""
 
 import io
+import logging
 import lzma
 import os
 import struct
@@ -437,8 +438,8 @@ def test_towns_without_a_readable_name_are_numbered(tmp_path):
 # NewGRF town names
 # ---------------------------------------------------------------------------
 
-def grf(grfid: bytes, *sprites: bytes, container: int = 2) -> bytes:
-    sprites = (b"\x08\x08" + grfid + b"Names\0Desc\0",) + sprites
+def grf(grfid: bytes, *sprites: bytes, container: int = 2, version: int = 8) -> bytes:
+    sprites = (b"\x08" + bytes([version]) + grfid + b"Names\0Desc\0",) + sprites
     if container == 2:
         body = b"".join(struct.pack("<I", len(s)) + b"\xff" + s for s in sprites)
         body += struct.pack("<I", 0)
@@ -1159,6 +1160,197 @@ def test_built_in_model_names_exist_in_every_language():
         assert {t: len(n) for t, n in lang.models.items()} == {t: len(n) for t, n in engines.NAMES["en"].items()}
         assert all(name.strip() == name and name for names in lang.models.values() for name in names), code
     assert sg.LANGUAGES["cs"].model == sg.LANGUAGES["en"].model == "Model #{index}"
+
+
+# ---------------------------------------------------------------------------
+# Vehicle models of a NewGRF
+# ---------------------------------------------------------------------------
+
+PLANES_GRFID = int.from_bytes(b"PLNE", "little")
+ANY, CZECH, ENGLISH, AMERICAN, GERMAN = 0x7F, 0x15, 0x01, 0x00, 0x02
+UTF8 = "\u00de".encode()          # what a GRF text in UTF-8 starts with
+
+
+def names(feature: int, language: int, first: int, *texts: bytes, wide: bool = False) -> bytes:
+    """An Action 04: feature, language, how many, the first id, the texts."""
+    number = b"\xff" + struct.pack("<H", first) if wide else bytes([first])
+    return bytes([0x04, feature, language, len(texts)]) + number + b"".join(t + b"\0" for t in texts)
+
+
+def vehicle_grf() -> bytes:
+    return grf(
+        b"PLNE",
+        names(TRAIN, ANY, 300, b"Big Engine", wide=True),
+        names(AIRCRAFT, ANY, 5, b"\x8bJumbo \x98", UTF8 + "Škoda Jet".encode(), b"", wide=True),
+        names(AIRCRAFT, CZECH, 5, UTF8 + "Velké letadlo".encode()),
+        # A text with a number of its own, which is no vehicle, and a station's name.
+        struct.pack("<BBBBH", 0x04, AIRCRAFT, 0x80 | CZECH, 1, 5) + b"Not a model\0",
+        names(4, ANY, 6, b"Not a vehicle"),
+        names(AIRCRAFT, AMERICAN, 8, b"Airplane"),
+        names(AIRCRAFT, ENGLISH, 8, b"Aeroplane"),
+        names(AIRCRAFT, GERMAN, 8, b"Flugzeug"),
+        names(AIRCRAFT, GERMAN, 9, b"Nur Deutsch"),
+        names(AIRCRAFT, ENGLISH, 10, b"English"),
+        names(AIRCRAFT, ANY, 10, b"First"),
+        names(AIRCRAFT, ANY, 10, b"Any language")[:-1],          # the last text may end with the sprite
+        names(ROAD, ANY, 5, b"Bus"),
+    )
+
+
+def test_grf_vehicle_names():
+    czech = sg.parse_grf_vehicle_names(vehicle_grf(), sg.LANGUAGES["cs"].grf_language)
+    assert czech == {
+        "train": {300: "Big Engine"},
+        "aircraft": {5: "Velké letadlo",       # the language asked for
+                     6: "Škoda Jet",           # else the name for any language
+                     8: "Airplane",            # else the first English one
+                     9: "Nur Deutsch",         # else what there is
+                     10: "Any language"},      # the last of several, before an English one
+        "road": {5: "Bus"},
+    }
+    english = sg.parse_grf_vehicle_names(vehicle_grf(), sg.LANGUAGES["en"].grf_language)
+    assert english["aircraft"] == {5: "Jumbo", 6: "Škoda Jet", 8: "Aeroplane", 9: "Nur Deutsch", 10: "English"}
+    assert sg.parse_grf_vehicle_names(vehicle_grf()) == english
+    assert sg.parse_grf_vehicle_names(vehicle_grf(), GERMAN)["aircraft"][8] == "Flugzeug"
+    assert sg.parse_grf_vehicle_names(grf(b"ABCD")) == {}
+    assert sg.parse_grf_vehicle_names(town_grf()) == {}
+    assert sg.parse_grf_vehicle_names(b"not a grf at all") == {}
+
+
+def test_old_grfs_have_a_bit_per_language():
+    old = grf(
+        b"PLNE",
+        names(AIRCRAFT, 0x1F, 1, b"All five"),              # English among them: English it is
+        names(AIRCRAFT, 0x7F, 2, b"Every bit"),             # not "any language" here
+        names(AIRCRAFT, 0x04, 2, b"Deutsch"),
+        names(AIRCRAFT, 0x18, 3, b"Latin"),                 # French and Spanish
+        names(AIRCRAFT, 0x01, 4, b"American"),
+        names(AIRCRAFT, 0x60, 5, b"Nobody's"),              # none of the five
+        names(AIRCRAFT, 0x9F, 1, b"\x01\x00A text"),        # one for the GRF's own use, a word for its number
+        version=6)
+    assert sg.parse_grf_vehicle_names(old, ENGLISH) == {
+        "aircraft": {1: "All five", 2: "Every bit", 3: "Latin", 4: "American"}}
+    assert sg.parse_grf_vehicle_names(old, GERMAN)["aircraft"][2] == "Deutsch"
+    assert sg.parse_grf_vehicle_names(old, 0x03)["aircraft"][3] == "Latin"       # French
+    # The same bytes in a GRF of today are language ids.
+    assert sg.parse_grf_vehicle_names(grf(b"PLNE", names(AIRCRAFT, 0x04, 2, b"Deutsch"),
+                                          names(AIRCRAFT, 0x7F, 2, b"Any")), ENGLISH) == {"aircraft": {2: "Any"}}
+
+
+def picture(kind: int, packed: bytes, unpacked: int) -> bytes:
+    """A real sprite of a version 1 container: the size it unpacks to, its
+    kind, seven bytes of size and offsets, and the data."""
+    return struct.pack("<HB", unpacked + 8, kind) + bytes(7) + packed
+
+
+def old_container(*parts: bytes) -> bytes:
+    return grf(b"PLNE", container=1)[:-2] + b"".join(parts) + b"\x00\x00"
+
+
+def code(sprite: bytes) -> bytes:
+    return struct.pack("<H", len(sprite)) + b"\xff" + sprite
+
+
+def test_vehicle_names_behind_the_pictures_of_an_old_container():
+    # Three bytes as they are, two repeated from before, 128 as they are: 133 bytes when unpacked.
+    packed = picture(0x01, b"\x03abc" + b"\xf0\x05" + b"\x00" + bytes(128), 133)
+    stored = picture(0x0a, b"\xff" * 20, 20)                # bit 1: not packed at all
+    data = old_container(code(names(AIRCRAFT, ANY, 1, b"Before")), packed, stored,
+                         code(names(AIRCRAFT, ANY, 2, b"After")))
+    assert sg.parse_grf_vehicle_names(data) == {"aircraft": {1: "Before", 2: "After"}}
+    assert sg._grf_id(data) == PLANES_GRFID
+    assert [sprite[:1] for sprite in sg._grf_pseudo_sprites(data)] == [b"\x08", b"\x04"]   # as far as town names look
+
+    # A picture that does not end where it says it does: nothing after it can be trusted.
+    broken = old_container(code(names(AIRCRAFT, ANY, 1, b"Before")), picture(0x01, b"\x03abc", 9),
+                           code(names(AIRCRAFT, ANY, 2, b"After")))
+    assert sg.parse_grf_vehicle_names(broken) == {"aircraft": {1: "Before"}}
+
+
+def grf_model_save() -> bytes:
+    return savegame(
+        table("NGRF", NGRF, {0: {"filename": "504c4e45-planes-2.tar/planes-2/planes.grf",
+                                 "ident.grfid": PLANES_GRFID}}),
+        table("EIDS", EIDS, {
+            0: {"grfid": NO_GRF, "internal_id": 0, "type": AIRCRAFT},
+            1: {"grfid": PLANES_GRFID, "internal_id": 5, "type": AIRCRAFT},      # named by the NewGRF
+            2: {"grfid": PLANES_GRFID, "internal_id": 6, "type": AIRCRAFT},
+            3: {"grfid": PLANES_GRFID, "internal_id": 2, "type": AIRCRAFT},      # the game's FFP Dart, changed
+            4: {"grfid": PLANES_GRFID, "internal_id": 77, "type": AIRCRAFT},     # one it never named
+            5: {"grfid": PLANES_GRFID, "internal_id": 5, "type": ROAD},
+            6: {"grfid": PLANES_GRFID, "internal_id": 300, "type": TRAIN},
+        }),
+        table("ENGN", ENGN, {0: engine(0), 1: engine(0), 2: engine(0, name="Blue Bird"), 3: engine(0),
+                             4: engine(0), 5: engine(0), 6: engine(0)}),
+        table("VEHS", MODEL_VEHS, {0: vehicle("aircraft", unitnumber=1, owner=0, engine_type=1)}, sparse=True),
+    )
+
+
+def planes_dir(tmp_path) -> Path:
+    newgrf = tmp_path / "newgrf"
+    newgrf.mkdir()
+    content = vehicle_grf()
+    with tarfile.open(newgrf / "504c4e45-Planes-2.tar", "w") as tar:
+        info = tarfile.TarInfo("Planes-2/planes.grf")
+        info.size = len(content)
+        tar.addfile(info, io.BytesIO(content))
+    (newgrf / "towns.grf").write_bytes(town_grf())
+    return newgrf
+
+
+def test_models_of_a_newgrf_have_its_names(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(grf_model_save())
+    cache = sg.NewGrfCache(planes_dir(tmp_path))
+    snap = sg.parse_snapshot(path, cache, language="cs")
+    assert [e.name for e in snap.engines.values()] == [
+        "Sampson U52",          # the game's own
+        "Velké letadlo",
+        "Blue Bird",            # a player's name comes first
+        "FFP Dart",             # no name from the NewGRF: the game keeps its own for that number
+        "Model #4",             # and has none for a number it never had
+        "Bus", "Big Engine"]
+    assert snap.vehicles[0].model == "Velké letadlo"
+    assert 'model="Velké letadlo"' in sg.snapshot_to_lines(snap, "g", "5")[0]
+    assert "model=Velké\\ letadlo " in sg.snapshot_to_lines(snap, "g", "5")[1]
+
+    english = sg.parse_snapshot(path, cache)
+    assert [e.name for e in english.engines.values()][1:3] == ["Jumbo", "Blue Bird"]
+
+
+def test_a_newgrf_is_read_for_its_names_once(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "a.sav"
+    path.write_bytes(grf_model_save())
+    cache = sg.NewGrfCache(planes_dir(tmp_path))
+    read = []
+    find = cache._find
+    monkeypatch.setattr(cache, "_find", lambda *args: read.append(args[0]) or find(*args))
+    caplog.set_level(logging.INFO, logger="metrics-bridge.savegame")
+    for _ in range(3):
+        sg.parse_snapshot(path, cache, language="cs")
+    assert read == [PLANES_GRFID]
+    assert [r.getMessage() for r in caplog.records if "vehicle model" in r.getMessage()] == [
+        "7 vehicle model names loaded from 504c4e45-planes-2.tar/planes-2/planes.grf"]
+    # Only the names are kept, whatever the size of the NewGRF.
+    assert cache._vehicle_names == {(PLANES_GRFID, CZECH): {
+        "train": {300: "Big Engine"}, "road": {5: "Bus"},
+        "aircraft": {5: "Velké letadlo", 6: "Škoda Jet", 8: "Airplane", 9: "Nur Deutsch", 10: "Any language"}}}
+
+
+def test_models_of_a_newgrf_that_is_not_there_are_numbered(tmp_path, caplog):
+    path = tmp_path / "a.sav"
+    path.write_bytes(grf_model_save())
+    empty = tmp_path / "newgrf"
+    empty.mkdir()
+    for cache in (sg.NewGrfCache(None), sg.NewGrfCache(empty)):
+        caplog.clear()
+        for _ in range(2):
+            snap = sg.parse_snapshot(path, cache)
+        # Also the one with a number the game has a model for: it may be anything now.
+        assert [e.name for e in snap.engines.values()] == [
+            "Sampson U52", "Model #1", "Blue Bird", "Model #3", "Model #4", "Model #5", "Model #6"]
+        warnings = [r.getMessage() for r in caplog.records if "Vehicle models come from NewGRF" in r.getMessage()]
+        assert len(warnings) == 1 and "504c4e45" in warnings[0]
 
 
 # ---------------------------------------------------------------------------
