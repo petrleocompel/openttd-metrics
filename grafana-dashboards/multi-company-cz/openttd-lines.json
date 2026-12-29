@@ -30,11 +30,11 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "OpenTTD",
+      "title": "Dashboardy",
       "tags": [
         "openttd-cs"
       ],
-      "asDropdown": false,
+      "asDropdown": true,
       "includeVars": true,
       "keepTime": true,
       "targetBlank": false,
@@ -797,6 +797,24 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "Linka"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-cs?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Typ"
             },
             "properties": [
@@ -1194,6 +1212,42 @@
           }
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vozidlo"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-fleet-cs?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Linka"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-cs?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",

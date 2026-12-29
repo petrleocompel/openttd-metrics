@@ -1,8 +1,8 @@
 # Grafana dashboards
 
 Dashboards for the metrics the bridge writes. Each one fits a 1920×1080 screen without
-scrolling, except *OpenTTD Metrics*. They link to each other from the top right corner,
-keeping the selected game and time range.
+scrolling, except *OpenTTD Metrics*. The *Dashboards* menu in the top right corner leads
+to the others of the same set, keeping the selected game and time range.
 
 There are four sets of the same dashboards, one directory each:
 
@@ -30,13 +30,58 @@ All sets can be installed side by side; their UIDs and tags differ (`openttd-lin
 | `openttd-acceptance.json` | OpenTTD Acceptance | Which town accepts which cargo, through its houses or an industry, and has anything been delivered there? Filters: cargo, houses or industries, population, town name. | Savegame |
 | `openttd-company.json` | OpenTTD Company | How does the company develop from quarter to quarter: value, rating, cargo, cash, yearly result, local authority ratings? | Admin port, savegame for two panels |
 | `openttd-server.json` | OpenTTD Server | Is the game running, who is online, how long did people play, how big is the savegame? | Admin port, savegame for four panels |
+| `openttd-capacity.json` | OpenTTD Capacity | Which lines need more vehicles, and which have more than they fill? Every line is set against what waits at its stops. Filters: vehicle type, line name. | Savegame with a map |
+| `openttd-line.json` | OpenTTD Line | One line in detail: its profit and use over time, its route on the map, its vehicles and its stops. | Savegame with a map |
+| `openttd-station.json` | OpenTTD Station | One station in detail: what waits there and how it is rated for each cargo over time, the lines that call there and where they go. | Savegame, a map for the lines |
+| `openttd-changes.json` | OpenTTD Changes | What changed since a number of game years ago: which lines earn less, where ratings fell and piles grew, which industries and towns changed. | Savegame |
+| `openttd-growth.json` | OpenTTD Towns and Industries | How do the towns grow and what do the industries produce over the time range? Filters: industry cargo, industry type, town name. | Savegame |
+| `openttd-subsidies.json` | OpenTTD Subsidies | Which subsidies are on offer, for how long, are there stations at both ends already, and which are awarded? | Savegame, a map for the map and the distances |
+| `openttd-models.json` | OpenTTD Vehicle Models | What does each vehicle model earn per vehicle, how reliable is it, and which models are past their best or no longer sold? Filter: vehicle type. | Savegame |
+| `openttd-infrastructure.json` | OpenTTD Infrastructure | How much rail, road, signals, canals, station tiles and airports have been built, how did that grow, and what does it cost a month? | Savegame |
 | `openttd-metrics.json` | OpenTTD Metrics | Long scrolling dashboard, with the industry panel for the optional GameScript. | Admin port, GameScript |
 
 Dashboards marked *Savegame* stay empty until the bridge reads the server's savegames;
 see [Savegame metrics](../README.md#savegame-metrics).
 
 *OpenTTD Metrics* exists only in `multi-company/`. Towns and industries belong to nobody,
-so *Opportunities* and *Acceptance* have no company filter in any set.
+so *Opportunities*, *Acceptance* and *Towns and Industries* have no company filter in any
+set.
+
+*Subsidies*, *Vehicle Models* and *Infrastructure* show what the bridge reports since
+version 2.10.0.
+
+## From one dashboard to the next
+
+The name of a line, a station, a vehicle or a town in a table or on a map is a link.
+A line leads to *OpenTTD Line* and a station to *OpenTTD Station*, which show that one
+line or station; a vehicle leads to *OpenTTD Fleet* and a town or an industry to
+*OpenTTD Opportunities*, filtered by the name. The game and the time range come along.
+
+## Capacity
+
+*OpenTTD Capacity* ties a line to its stops by its route and to its cargo by its
+vehicles, and sets what its vehicles hold against what waits at those stops. A pile at a
+stop that several lines call at is split between them by what their vehicles hold.
+*Fleet loads* is what waits for a line in loads of all its vehicles together. Every line
+and cargo gets one of four verdicts:
+
+| Verdict | When |
+| --- | --- |
+| Far behind | 5 fleet loads or more wait at its stops. |
+| More vehicles | At least 1 fleet load waits, or one of its stops is rated below 38 % for the cargo. |
+| Could spare some | It has several vehicles, less than 10 % of a fleet load waits, every stop is rated 62 % or better and the vehicles were less than 30 % full when the game was saved. |
+| Fine | Anything else. |
+
+How full the vehicles are comes from a single savegame, which can catch a line at a bad
+moment: *Capacity in use* on *OpenTTD Line* shows it over time.
+
+## Changes
+
+*OpenTTD Changes* compares the newest savegame with an earlier one, chosen under
+*Compare with* by the game's own date: the last savegame that is at least that many game
+years older, or the oldest there is when the history is shorter. *Compared over* says
+how far apart the two really are. The time range of the dashboard does not matter for
+the earlier one, which is looked for in the last 90 days.
 
 ## Filters
 

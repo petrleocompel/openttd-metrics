@@ -1,0 +1,1566 @@
+{
+  "uid": "openttd-changes-cs",
+  "title": "OpenTTD Co se změnilo",
+  "tags": [
+    "openttd-cs"
+  ],
+  "description": "Co se změnilo: nejnovější uložená hra proti té z doby před několika herními lety. Které linky vydělávají méně než dřív, kde kleslo hodnocení a narostly hromady, který průmysl vyrábí víc, méně nebo zanikl a která města vyrostla. Když historie tak daleko nesahá, použije se nejstarší uložená hra, která je k dispozici. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "timepicker": {
+    "refresh_intervals": [
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Dashboardy",
+      "tags": [
+        "openttd-cs"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Zdroj dat",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1
+      },
+      {
+        "name": "game",
+        "label": "Hra",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "current": {}
+      },
+      {
+        "name": "company",
+        "label": "Firma",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "ago",
+        "label": "Porovnat s",
+        "type": "custom",
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "query": "před 1 rokem : 1,před 2 lety : 2,před 5 lety : 5,před 10 lety : 10",
+        "current": {
+          "selected": true,
+          "text": "před 1 rokem",
+          "value": "1"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "před 1 rokem",
+            "value": "1"
+          },
+          {
+            "selected": false,
+            "text": "před 2 lety",
+            "value": "2"
+          },
+          {
+            "selected": false,
+            "text": "před 5 lety",
+            "value": "5"
+          },
+          {
+            "selected": false,
+            "text": "před 10 lety",
+            "value": "10"
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Porovnáno za",
+      "description": "Herní čas mezi dvěma porovnávanými uloženými hrami. Je aspoň takový, jaký říká Porovnat s, pokud není historie kratší.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nsaves\n  |> filter(fn: (r) => r._time == before)\n  |> map(fn: (r) => ({_value: float(v: today - r._value) / 365.25}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: roku",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 1,
+          "noValue": "Žádný snímek"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Zisk linek",
+      "description": "Jak se mezi oběma uloženými hrami změnil zisk všech linek za poslední dokončený rok.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, profit_last_year_now: 0, profit_last_year_then: 0, vehicles_now: 0, vehicles_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          profit_last_year_now: if r._time == newest and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_now,\n          profit_last_year_then: if r._time == before and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_then,\n          vehicles_now: if r._time == newest and exists r.vehicles then r.vehicles else accumulator.vehicles_now,\n          vehicles_then: if r._time == before and exists r.vehicles then r.vehicles else accumulator.vehicles_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit_now: r.profit_last_year_now * 41,\n      profit_then: r.profit_last_year_then * 41,\n      change: (r.profit_last_year_now - r.profit_last_year_then) * 41,\n      cargo: cargoName(v: r.cargo),\n  }))\n  |> sum(column: \"change\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "noValue": "0 Kč"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Nově ve ztrátě",
+      "description": "Linky, které tehdy vydělávaly a teď prodělávají.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, profit_last_year_now: 0, profit_last_year_then: 0, vehicles_now: 0, vehicles_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          profit_last_year_now: if r._time == newest and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_now,\n          profit_last_year_then: if r._time == before and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_then,\n          vehicles_now: if r._time == newest and exists r.vehicles then r.vehicles else accumulator.vehicles_now,\n          vehicles_then: if r._time == before and exists r.vehicles then r.vehicles else accumulator.vehicles_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit_now: r.profit_last_year_now * 41,\n      profit_then: r.profit_last_year_then * 41,\n      change: (r.profit_last_year_now - r.profit_last_year_then) * 41,\n      cargo: cargoName(v: r.cargo),\n  }))\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> filter(fn: (r) => r.profit_then >= 0 and r.profit_now < 0)\n  |> count(column: \"change\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#e5484d",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Vozidla",
+      "description": "Jak se změnil počet vozidel.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"game\"])\n  |> reduce(\n      identity: {is_now: false, was: false, vehicles_now: 0, vehicles_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          vehicles_now: if r._time == newest and exists r.vehicles then r.vehicles else accumulator.vehicles_now,\n          vehicles_then: if r._time == before and exists r.vehicles then r.vehicles else accumulator.vehicles_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({_value: r.vehicles_now - r.vehicles_then}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Kleslá hodnocení",
+      "description": "Náklady ve stanicích hodnocené aspoň o 10 bodů hůř než tehdy.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"station\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, waiting_now: 0, waiting_then: 0, rating_now: 0, rating_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          waiting_now: if r._time == newest and exists r.waiting then r.waiting else accumulator.waiting_now,\n          waiting_then: if r._time == before and exists r.waiting then r.waiting else accumulator.waiting_then,\n          rating_now: if r._time == newest and exists r.rating then r.rating else accumulator.rating_now,\n          rating_then: if r._time == before and exists r.rating then r.rating else accumulator.rating_then,\n      }),\n  )\n  |> group()\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> map(fn: (r) => ({r with\n      place: r.station + \" · \" + cargoName(v: r.cargo),\n      rating: r.rating_now - r.rating_then,\n      waiting: r.waiting_now - r.waiting_then,\n  }))\n  |> filter(fn: (r) => r.rating <= -10)\n  |> count(column: \"rating\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Zaniklý průmysl",
+      "description": "Průmysl, který tehdy něco vyráběl a teď za posledních dvanáct měsíců nic: zavřel, nebo stojí.",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, produced_year_now: 0, produced_year_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          produced_year_now: if r._time == newest and exists r.produced_year then r.produced_year else accumulator.produced_year_now,\n          produced_year_then: if r._time == before and exists r.produced_year then r.produced_year else accumulator.produced_year_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else if strings.hasSuffix(v: r.industry, suffix: \" \" + r.industry_type) then industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type) else r.industry}))\n  |> map(fn: (r) => ({r with\n      change: if r.produced_year_then > 0 then float(v: r.produced_year_now - r.produced_year_then) / float(v: r.produced_year_then) else 0.0,\n      what: if not r.is_now then \"Zaniklo\" else if not r.was then \"Nové\" else \"\",\n  }))\n  |> filter(fn: (r) => not r.is_now)\n  |> group(columns: [\"industry_id\"])\n  |> limit(n: 1)\n  |> group()\n  |> count(column: \"industry\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Populace",
+      "description": "Jak se změnila populace všech měst dohromady.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_town\" and r.game == \"${game}\" and (r._field == \"population\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_town\" and r.game == \"${game}\" and (r._field == \"population\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"town\", \"town_id\"])\n  |> reduce(\n      identity: {is_now: false, was: false, population_now: 0, population_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          population_now: if r._time == newest and exists r.population then r.population else accumulator.population_now,\n          population_then: if r._time == before and exists r.population then r.population else accumulator.population_then,\n      }),\n  )\n  |> group()\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> map(fn: (r) => ({r with change: r.population_now - r.population_then}))\n  |> group(columns: [])\n  |> reduce(\n      identity: {new: 0, old: 0},\n      fn: (r, accumulator) => ({\n          new: accumulator.new + r.population_now,\n          old: accumulator.old + r.population_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({_value: if r.old > 0 then float(v: r.new - r.old) / float(v: r.old) else 0.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Stáří snímku",
+      "description": "Stáří uložené hry, kterou tento dashboard zobrazuje. Bridge čte každé automatické uložení serveru (ve výchozím nastavení každých 10 minut); pozastavený server neukládá.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1800
+              },
+              {
+                "color": "#e5484d",
+                "value": 7200
+              }
+            ]
+          },
+          "decimals": 0,
+          "noValue": "Žádný snímek"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Největší propady zisku",
+      "description": "12 linek, jejichž zisk za poslední dokončený rok mezi oběma uloženými hrami klesl nejvíc.",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, profit_last_year_now: 0, profit_last_year_then: 0, vehicles_now: 0, vehicles_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          profit_last_year_now: if r._time == newest and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_now,\n          profit_last_year_then: if r._time == before and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_then,\n          vehicles_now: if r._time == newest and exists r.vehicles then r.vehicles else accumulator.vehicles_now,\n          vehicles_then: if r._time == before and exists r.vehicles then r.vehicles else accumulator.vehicles_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit_now: r.profit_last_year_now * 41,\n      profit_then: r.profit_last_year_then * 41,\n      change: (r.profit_last_year_now - r.profit_last_year_then) * 41,\n      cargo: cargoName(v: r.cargo),\n  }))\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> filter(fn: (r) => r.change < 0)\n  |> sort(columns: [\"change\"], desc: false)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({line: r.line, \"Změna\": r.change}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "#338ced",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "line",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "barchart",
+      "title": "Největší nárůsty zisku",
+      "description": "12 linek, jejichž zisk za poslední dokončený rok mezi oběma uloženými hrami vzrostl nejvíc.",
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 6,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, profit_last_year_now: 0, profit_last_year_then: 0, vehicles_now: 0, vehicles_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          profit_last_year_now: if r._time == newest and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_now,\n          profit_last_year_then: if r._time == before and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_then,\n          vehicles_now: if r._time == newest and exists r.vehicles then r.vehicles else accumulator.vehicles_now,\n          vehicles_then: if r._time == before and exists r.vehicles then r.vehicles else accumulator.vehicles_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit_now: r.profit_last_year_now * 41,\n      profit_then: r.profit_last_year_then * 41,\n      change: (r.profit_last_year_now - r.profit_last_year_then) * 41,\n      cargo: cargoName(v: r.cargo),\n  }))\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> filter(fn: (r) => r.change > 0)\n  |> sort(columns: [\"change\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({line: r.line, \"Změna\": r.change}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "#338ced",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "line",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Linky tehdy a teď",
+      "description": "Každá linka z jedné či druhé uložené hry, od té, která na zisku ztratila nejvíc. Přejmenovaná linka se ukáže jako jedna zaniklá a jedna nová.",
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, profit_last_year_now: 0, profit_last_year_then: 0, vehicles_now: 0, vehicles_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          profit_last_year_now: if r._time == newest and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_now,\n          profit_last_year_then: if r._time == before and exists r.profit_last_year then r.profit_last_year else accumulator.profit_last_year_then,\n          vehicles_now: if r._time == newest and exists r.vehicles then r.vehicles else accumulator.vehicles_now,\n          vehicles_then: if r._time == before and exists r.vehicles then r.vehicles else accumulator.vehicles_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit_now: r.profit_last_year_now * 41,\n      profit_then: r.profit_last_year_then * 41,\n      change: (r.profit_last_year_now - r.profit_last_year_then) * 41,\n      cargo: cargoName(v: r.cargo),\n  }))\n  |> map(fn: (r) => ({r with\n      what: if not r.is_now then \"Zaniklo\" else if not r.was then \"Nové\" else \"\",\n  }))\n  |> sort(columns: [\"change\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Linka"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-cs?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Náklad"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Voz. tehdy"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 105
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Voz. teď"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Zisk tehdy"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Zisk teď"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Změna"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stav"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "line": true,
+              "cargo": true,
+              "vehicles_then": true,
+              "vehicles_now": true,
+              "profit_then": true,
+              "profit_now": true,
+              "change": true,
+              "what": true,
+              "company_name": true
+            },
+            "indexByName": {
+              "line": 0,
+              "cargo": 1,
+              "vehicles_then": 2,
+              "vehicles_now": 3,
+              "profit_then": 4,
+              "profit_now": 5,
+              "change": 6,
+              "what": 7,
+              "company_name": 8
+            },
+            "renameByName": {
+              "line": "Linka",
+              "cargo": "Náklad",
+              "vehicles_then": "Voz. tehdy",
+              "vehicles_now": "Voz. teď",
+              "profit_then": "Zisk tehdy",
+              "profit_now": "Zisk teď",
+              "change": "Změna",
+              "what": "Stav",
+              "company_name": "Firma"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "barchart",
+      "title": "Hodnocení, která klesla nejvíc",
+      "description": "12 nákladů ve stanicích, jejichž hodnocení kleslo nejvíc, v procentních bodech.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 6,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"station\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, waiting_now: 0, waiting_then: 0, rating_now: 0, rating_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          waiting_now: if r._time == newest and exists r.waiting then r.waiting else accumulator.waiting_now,\n          waiting_then: if r._time == before and exists r.waiting then r.waiting else accumulator.waiting_then,\n          rating_now: if r._time == newest and exists r.rating then r.rating else accumulator.rating_now,\n          rating_then: if r._time == before and exists r.rating then r.rating else accumulator.rating_then,\n      }),\n  )\n  |> group()\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> map(fn: (r) => ({r with\n      place: r.station + \" · \" + cargoName(v: r.cargo),\n      rating: r.rating_now - r.rating_then,\n      waiting: r.waiting_now - r.waiting_then,\n  }))\n  |> filter(fn: (r) => r.rating < 0)\n  |> sort(columns: [\"rating\"], desc: false)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.place, \"Změna hodnocení\": r.rating}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "place",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "barchart",
+      "title": "Hromady, které narostly nejvíc",
+      "description": "12 nákladů ve stanicích, kterých teď čeká oproti tehdejšku nejvíc navíc.",
+      "gridPos": {
+        "x": 6,
+        "y": 13,
+        "w": 6,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\") and r.company_name =~ /^(${company:regex})$/)\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"company_name\", \"station\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, waiting_now: 0, waiting_then: 0, rating_now: 0, rating_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          waiting_now: if r._time == newest and exists r.waiting then r.waiting else accumulator.waiting_now,\n          waiting_then: if r._time == before and exists r.waiting then r.waiting else accumulator.waiting_then,\n          rating_now: if r._time == newest and exists r.rating then r.rating else accumulator.rating_now,\n          rating_then: if r._time == before and exists r.rating then r.rating else accumulator.rating_then,\n      }),\n  )\n  |> group()\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> map(fn: (r) => ({r with\n      place: r.station + \" · \" + cargoName(v: r.cargo),\n      rating: r.rating_now - r.rating_then,\n      waiting: r.waiting_now - r.waiting_then,\n  }))\n  |> filter(fn: (r) => r.waiting > 0)\n  |> sort(columns: [\"waiting\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.place, \"Čeká navíc\": r.waiting}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "place",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Průmysl, který se změnil",
+      "description": "Průmysl, jehož výroba za dvanáct měsíců se změnila o čtvrtinu a víc, a ten, který zanikl (zavřel, nebo rok stojí) nebo je nový. Od největšího propadu.",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 8,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nindustryNames = [\"Coal Mine\": \"Uhelný důl\", \"Power Station\": \"Elektrárna\", \"Sawmill\": \"Pila\", \"Forest\": \"Les\", \"Oil Refinery\": \"Rafinerie\", \"Oil Rig\": \"Ropná plošina\", \"Factory\": \"Továrna\", \"Printing Works\": \"Tiskárna\", \"Steel Mill\": \"Ocelárna\", \"Farm\": \"Farma\", \"Copper Ore Mine\": \"Důl na měděnou rudu\", \"Oil Wells\": \"Ropný vrt\", \"Bank\": \"Banka\", \"Food Processing Plant\": \"Potravinářský závod\", \"Paper Mill\": \"Papírna\", \"Gold Mine\": \"Zlatý důl\", \"Diamond Mine\": \"Diamantový důl\", \"Iron Ore Mine\": \"Důl na železnou rudu\", \"Fruit Plantation\": \"Ovocný sad\", \"Rubber Plantation\": \"Kaučuková plantáž\", \"Water Supply\": \"Zdroj vody\", \"Water Tower\": \"Vodojem\", \"Lumber Mill\": \"Pila\", \"Candyfloss Forest\": \"Les cukrové vaty\", \"Sweet Factory\": \"Továrna na sladkosti\", \"Battery Farm\": \"Farma na baterie\", \"Cola Wells\": \"Kolové studny\", \"Toy Shop\": \"Hračkářství\", \"Toy Factory\": \"Továrna na hračky\", \"Plastic Fountains\": \"Plastové fontány\", \"Fizzy Drink Factory\": \"Sodovkárna\", \"Bubble Generator\": \"Generátor bublin\", \"Toffee Quarry\": \"Karamelolom\", \"Sugar Mine\": \"Cukerný důl\", \"Houses\": \"Domy\"]\nindustryName = (v) => dict.get(dict: industryNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_industry_cargo\" and r.game == \"${game}\" and (r._field == \"produced_year\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"industry\", \"industry_id\", \"industry_type\", \"cargo\"])\n  |> reduce(\n      identity: {is_now: false, was: false, produced_year_now: 0, produced_year_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          produced_year_now: if r._time == newest and exists r.produced_year then r.produced_year else accumulator.produced_year_now,\n          produced_year_then: if r._time == before and exists r.produced_year then r.produced_year else accumulator.produced_year_then,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo), industry: if r.industry == r.industry_type then industryName(v: r.industry_type) else if strings.hasSuffix(v: r.industry, suffix: \" \" + r.industry_type) then industryName(v: r.industry_type) + \" \" + strings.trimSuffix(v: r.industry, suffix: \" \" + r.industry_type) else r.industry}))\n  |> map(fn: (r) => ({r with\n      change: if r.produced_year_then > 0 then float(v: r.produced_year_now - r.produced_year_then) / float(v: r.produced_year_then) else 0.0,\n      what: if not r.is_now then \"Zaniklo\" else if not r.was then \"Nové\" else \"\",\n  }))\n  |> filter(fn: (r) => r.what != \"\" or r.change >= 0.25 or r.change <= -0.25)\n  |> sort(columns: [\"change\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Náklad"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tehdy"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Teď"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Změna"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 85
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stav"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "industry": true,
+              "cargo": true,
+              "produced_year_then": true,
+              "produced_year_now": true,
+              "change": true,
+              "what": true
+            },
+            "indexByName": {
+              "industry": 0,
+              "cargo": 1,
+              "produced_year_then": 2,
+              "produced_year_now": 3,
+              "change": 4,
+              "what": 5
+            },
+            "renameByName": {
+              "industry": "Průmysl",
+              "cargo": "Náklad",
+              "produced_year_then": "Tehdy",
+              "produced_year_now": "Teď",
+              "change": "Změna",
+              "what": "Stav"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Města",
+      "description": "Každé město se současnou populací a její změnou, od toho, které vyrostlo nejvíc.",
+      "gridPos": {
+        "x": 20,
+        "y": 13,
+        "w": 4,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nsaves = from(bucket: \"openttd\")\n  |> range(start: -90d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"game_date\" and r.game == \"${game}\")\n  |> filter(fn: (r) => r._time <= newest)\n\ntoday = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\nearlier = (saves\n  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\noldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\nbefore = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\nunion(tables: [\n    from(bucket: \"openttd\")\n      |> range(start: before, stop: time(v: uint(v: before) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_town\" and r.game == \"${game}\" and (r._field == \"population\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n    from(bucket: \"openttd\")\n      |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n      |> filter(fn: (r) => r._measurement == \"openttd_town\" and r.game == \"${game}\" and (r._field == \"population\"))\n      |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n      |> group(),\n])\n  |> group(columns: [\"town\", \"town_id\"])\n  |> reduce(\n      identity: {is_now: false, was: false, population_now: 0, population_then: 0},\n      fn: (r, accumulator) => ({\n          is_now: accumulator.is_now or r._time == newest,\n          was: accumulator.was or r._time == before,\n          population_now: if r._time == newest and exists r.population then r.population else accumulator.population_now,\n          population_then: if r._time == before and exists r.population then r.population else accumulator.population_then,\n      }),\n  )\n  |> group()\n  |> filter(fn: (r) => r.is_now and r.was)\n  |> map(fn: (r) => ({r with change: r.population_now - r.population_then}))\n  |> sort(columns: [\"change\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Město"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-opportunities-cs?var-town=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Populace"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Změna"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "town": true,
+              "population_now": true,
+              "change": true
+            },
+            "indexByName": {
+              "town": 0,
+              "population_now": 1,
+              "change": 2
+            },
+            "renameByName": {
+              "town": "Město",
+              "population_now": "Populace",
+              "change": "Změna"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

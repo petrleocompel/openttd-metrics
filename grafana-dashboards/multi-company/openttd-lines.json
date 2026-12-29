@@ -30,11 +30,11 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "OpenTTD",
+      "title": "Dashboards",
       "tags": [
         "openttd"
       ],
-      "asDropdown": false,
+      "asDropdown": true,
       "includeVars": true,
       "keepTime": true,
       "targetBlank": false,
@@ -797,6 +797,24 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "Line"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Type"
             },
             "properties": [
@@ -1194,6 +1212,42 @@
           }
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vehicle"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-fleet?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Line"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",

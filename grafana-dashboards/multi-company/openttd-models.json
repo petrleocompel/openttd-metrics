@@ -1,0 +1,1488 @@
+{
+  "uid": "openttd-models",
+  "title": "OpenTTD Vehicle Models",
+  "tags": [
+    "openttd"
+  ],
+  "description": "The vehicle models in use: what each earns per vehicle, how reliable its vehicles are and how far the model is through its life. A vehicle is as reliable as its model is when it is serviced, so the vehicles of a model past its best break down more every year. Needs the savegame reader (OTTD_SAVE_DIR); models of a vehicle NewGRF are named when the bridge can read the NewGRF (OTTD_NEWGRF_DIR).",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "timepicker": {
+    "refresh_intervals": [
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Dashboards",
+      "tags": [
+        "openttd"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1
+      },
+      {
+        "name": "game",
+        "label": "Game",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "current": {}
+      },
+      {
+        "name": "company",
+        "label": "Company",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "type",
+        "label": "Vehicle type",
+        "type": "custom",
+        "hide": 0,
+        "multi": true,
+        "includeAll": true,
+        "query": "Trains : train,Road vehicles : road,Aircraft : aircraft,Ships : ship",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Trains",
+            "value": "train"
+          },
+          {
+            "selected": false,
+            "text": "Road vehicles",
+            "value": "road"
+          },
+          {
+            "selected": false,
+            "text": "Aircraft",
+            "value": "aircraft"
+          },
+          {
+            "selected": false,
+            "text": "Ships",
+            "value": "ship"
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Models in use",
+      "description": "Different vehicle models that have at least one vehicle.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> count(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Vehicles",
+      "description": "Vehicles of these models.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> sum(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Best earner",
+      "description": "The model whose vehicles earned the most each in the last finished game year.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> sort(columns: [\"each\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"model\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^model$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Worst earner",
+      "description": "The model whose vehicles earned the least each in the last finished game year.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> sort(columns: [\"each\"], desc: false)\n  |> limit(n: 1)\n  |> keep(columns: [\"model\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^model$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Past their best",
+      "description": "Models whose reliability falls from year to year. Their vehicles come out of every service less reliable than before.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> filter(fn: (r) => r.phase == 2)\n  |> count(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "No longer sold",
+      "description": "Models in use that cannot be bought any more: their vehicles cannot be replaced like for like.",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> filter(fn: (r) => r.available == 0)\n  |> count(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "#e5484d",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Least reliable",
+      "description": "The model whose vehicles had the lowest reliability on average when the game was saved.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> sort(columns: [\"reliability\"], desc: false)\n  |> limit(n: 1)\n  |> keep(columns: [\"model\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^model$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Snapshot age",
+      "description": "Age of the savegame this dashboard shows. The bridge reads every autosave the server writes (every 10 minutes by default); the server does not save while it is paused.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1800
+              },
+              {
+                "color": "#e5484d",
+                "value": 7200
+              }
+            ]
+          },
+          "decimals": 0,
+          "noValue": "No snapshot"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Profit per vehicle",
+      "description": "Last year's profit of each model divided by the number of its vehicles, for the 15 models that earn the most. Vehicles bought during the year pull a model down.",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 8,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> sort(columns: [\"each\"], desc: true)\n  |> limit(n: 15)\n  |> map(fn: (r) => ({model: r.model, \"Per vehicle\": r.each}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "#338ced",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "model",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Models",
+      "description": "Every model in use, the one that earns the least per vehicle first. Capacity and Age are the average of its vehicles, Reliability what they had when the game was saved and Bought now what a new or freshly serviced vehicle of the model gets. A model is new while its reliability still rises, then at its best for some years, and past its best once it falls.",
+      "gridPos": {
+        "x": 8,
+        "y": 3,
+        "w": 16,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> sort(columns: [\"each\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Veh."
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Profit last year"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Per vehicle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Capacity"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Age (years)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reliability"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 50
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 70
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Bought now"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model is"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "New",
+                        "color": "#338ced",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "At its best",
+                        "color": "#30a46c",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "Past its best",
+                        "color": "#f5a524",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "On sale"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "Yes",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "No",
+                        "color": "#e5484d",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Company"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "model": true,
+              "vehicles": true,
+              "profit": true,
+              "each": true,
+              "holds": true,
+              "age": true,
+              "reliability": true,
+              "model_reliability": true,
+              "phase": true,
+              "available": true,
+              "company_name": true
+            },
+            "indexByName": {
+              "model": 0,
+              "vehicles": 1,
+              "profit": 2,
+              "each": 3,
+              "holds": 4,
+              "age": 5,
+              "reliability": 6,
+              "model_reliability": 7,
+              "phase": 8,
+              "available": 9,
+              "company_name": 10
+            },
+            "renameByName": {
+              "model": "Model",
+              "vehicles": "Veh.",
+              "profit": "Profit last year",
+              "each": "Per vehicle",
+              "holds": "Capacity",
+              "age": "Age (years)",
+              "reliability": "Reliability",
+              "model_reliability": "Bought now",
+              "phase": "Model is",
+              "available": "On sale",
+              "company_name": "Company"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Vehicles by model",
+      "description": "How many vehicles of each model there were at each snapshot, stacked: how the fleet shifts from one model to another.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 8,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"model\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"model\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "lineInterpolation": "stepAfter",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "axisPlacement": "auto"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "barchart",
+      "title": "Least reliable models",
+      "description": "The 12 models whose vehicles were the least reliable on average when the game was saved. Below 50 % a vehicle breaks down often.",
+      "gridPos": {
+        "x": 8,
+        "y": 13,
+        "w": 6,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"capacity\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"model_reliability\" or r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> map(fn: (r) => ({r with\n      profit: float(v: r.profit_last_year) * 41.0,\n      each: float(v: r.profit_last_year) * 41.0 / float(v: r.vehicles),\n      holds: float(v: r.capacity) / float(v: r.vehicles),\n      age: float(v: r.age_days) / 365.25,\n  }))\n  |> sort(columns: [\"reliability\"], desc: false)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({model: r.model, \"Reliability\": r.reliability}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 50
+              },
+              {
+                "color": "#30a46c",
+                "value": 70
+              }
+            ]
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "model",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Vehicles to replace",
+      "description": "Vehicles past the age their model is built for, and vehicles of a model that is past its best or no longer sold, the one with the least life left first. Click a vehicle to find it in the fleet.",
+      "gridPos": {
+        "x": 14,
+        "y": 13,
+        "w": 10,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nold = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_engine\" and r.game == \"${game}\" and (r._field == \"phase\" or r._field == \"available\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.phase == 2 or r.available == 0)\n\nunsold = old\n    |> filter(fn: (r) => r.available == 0)\n    |> findColumn(fn: (key) => true, column: \"model\")\n\nageing = old\n    |> findColumn(fn: (key) => true, column: \"model\")\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"model\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"reliability\" or r._field == \"profit_last_year\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.age_days >= r.max_age_days or (exists r.model and contains(value: r.model, set: ageing)))\n  |> map(fn: (r) => ({r with\n      left: float(v: r.max_age_days - r.age_days) / 365.25,\n      profit: float(v: r.profit_last_year) * 41.0,\n      why: if r.age_days >= r.max_age_days then \"Worn out\" else if contains(value: r.model, set: unsold) then \"Model not sold\" else \"Model past its best\",\n  }))\n  |> sort(columns: [\"left\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vehicle"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-fleet?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reason"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Years left"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0
+                    },
+                    {
+                      "color": "text",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reliability"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Profit last year"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "vehicle": true,
+              "model": true,
+              "why": true,
+              "left": true,
+              "reliability": true,
+              "profit": true
+            },
+            "indexByName": {
+              "vehicle": 0,
+              "model": 1,
+              "why": 2,
+              "left": 3,
+              "reliability": 4,
+              "profit": 5
+            },
+            "renameByName": {
+              "vehicle": "Vehicle",
+              "model": "Model",
+              "why": "Reason",
+              "left": "Years left",
+              "reliability": "Reliability",
+              "profit": "Profit last year"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

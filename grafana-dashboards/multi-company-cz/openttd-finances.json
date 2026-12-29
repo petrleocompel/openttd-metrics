@@ -30,11 +30,11 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "OpenTTD",
+      "title": "Dashboardy",
       "tags": [
         "openttd-cs"
       ],
-      "asDropdown": false,
+      "asDropdown": true,
       "includeVars": true,
       "keepTime": true,
       "targetBlank": false,

@@ -105,6 +105,9 @@ VEH, LINE, EXP = "openttd_vehicle", "openttd_line", "openttd_company_expenses"
 #: the way its vehicles take, each with both ends on the map.
 LEG, PATH = "openttd_line_leg", "openttd_line_path"
 STATION_CARGO, COMPANY_CARGO = "openttd_station_cargo", "openttd_company_cargo"
+#: What the game offers to pay more for, the vehicle models a company runs and
+#: what it has built on the map.
+SUBSIDY, ENGINE, INFRA = "openttd_subsidy", "openttd_engine", "openttd_infrastructure"
 #: The fields that hold money, per measurement.
 MONEY_FIELDS = {
     ECON: ["balance", "loan", "income", "value_last_quarter", "value_prev_quarter"],
@@ -113,6 +116,8 @@ MONEY_FIELDS = {
     LEG: ["profit_this_year", "profit_last_year"],
     PATH: ["profit_this_year", "profit_last_year"],
     EXP: ["this_year", "last_year"],
+    ENGINE: ["profit_this_year", "profit_last_year", "value"],
+    INFRA: ["monthly_cost"],
 }
 #: A vehicle younger than this many days has not had a full year to earn
 #: anything (savegame.VEHICLE_PROFIT_MIN_AGE).
@@ -121,6 +126,12 @@ TOWN, IND, ACC = "openttd_town_cargo", "openttd_industry_cargo", "openttd_town_a
 #: What a station can consist of: the word in the "facilities" tag and its name.
 FACILITIES = (("train", "Train station"), ("lorry", "Lorry station"), ("bus", "Bus stop"),
               ("airport", "Airport"), ("dock", "Harbour"))
+#: What a company builds, as the bridge writes it in the "kind" and "type" tags,
+#: and its name. A kind that has no types of its own is its own type.
+BUILT = (("rail", "Rail"), ("road", "Roads"), ("tram", "Tram track"), ("signals", "Signals"),
+         ("canals", "Canals"), ("stations", "Station tiles"), ("airports", "Airports"),
+         ("Railway", "Railway"), ("Electrified railway", "Electrified railway"), ("Monorail", "Monorail"),
+         ("Maglev", "Maglev"), ("Road", "Road"), ("Tramway", "Tramway"))
 
 # A station lists what it has as "train+bus". Rows written before the bridge
 # reported that have no such tag; they pass as long as no type is chosen.
@@ -189,6 +200,7 @@ HELPERS = (
     ("cargoName(", lambda: _lookup("cargoName", LANGUAGES[LANG].CARGO)),
     ("industryName(", lambda: _lookup("industryName", LANGUAGES[LANG].INDUSTRIES)),
     ("facilityNames(", _facility_names),
+    ("builtName(", lambda: _lookup("builtName", {k: L(v) for k, v in BUILT})),
 )
 
 
@@ -218,7 +230,7 @@ def localize(measurement: str) -> str:
     if LANG == "en":
         return ""
     columns = []
-    if measurement in (VEH, LINE, LEG, PATH, STATION_CARGO, COMPANY_CARGO, IND, ACC):
+    if measurement in (VEH, LINE, LEG, PATH, STATION_CARGO, COMPANY_CARGO, IND, ACC, SUBSIDY):
         columns.append("cargo: cargoName(v: r.cargo)")
     if measurement == IND:
         # A bridge that writes English names calls an industry "<town> <type>";
@@ -246,6 +258,11 @@ def link_to(dashboard: str, variable: str) -> list[dict]:
     return [{"title": L("Show details"), "targetBlank": False,
              "url": f"/d/{dashboard}{variant_suffix()}?var-{variable}=${{__value.text:percentencode}}"
                     "&var-game=${game}&${__url_time_range}"}]
+
+
+def link(dashboard: str, variable: str) -> list[dict]:
+    """The property that makes a column a link to another dashboard."""
+    return [{"id": "links", "value": link_to(dashboard, variable)}]
 
 
 def t(several: str, single: str) -> str:
@@ -456,7 +473,7 @@ class Dashboard:
                             "indexByName": {c: i for i, (c, _, _, _) in enumerate(columns)},
                             "renameByName": {c: header for c, header, _, _ in columns}}}])
 
-    def worldmap(self, title, x, y, w, h, description, layers, overrides):
+    def worldmap(self, title, x, y, w, h, description, layers, overrides, fit=False):
         """A map of the game world. ``layers``: dicts with ``kind`` ("markers",
         "heatmap" or "lines"), ``name``, ``query`` and the layer's ``config``,
         bottom first. ``overrides``: (field name, properties) for what the layers show.
@@ -464,7 +481,9 @@ class Dashboard:
         The rows of a "lines" layer are drawn from ``LINE_ENDS`` to each other.
         Grafana has no layer for that: one transformation gives every such row
         a line as its place, and the markers layer strokes what is no point.
-        It tells nothing about a line under the pointer, though."""
+        It tells nothing about a line under the pointer, though.
+
+        ``fit`` shows the part of the world the rows are in instead of all of it."""
         hidden = {"id": "custom.hideFrom", "value": {"tooltip": True, "viz": False, "legend": False}}
         point = {"mode": "coords", "latitude": "lat", "longitude": "lon"}
         start, end = ({"mode": "coords", "longitude": lon, "latitude": lat}
@@ -480,8 +499,11 @@ class Dashboard:
                               + [(name, [hidden]) for name in ("lon", "lat") + LINE_ENDS]]},
             options={
                 # The picture is the whole world of the web map; see worldmap.py.
-                "view": {"id": "coords", "lat": 0, "lon": 0, "zoom": 2.25, "maxZoom": 9, "allLayers": True,
-                         "noRepeat": True},
+                # "zoom" is how close the fit may go. Left out, Grafana fills in its
+                # default of 1 and the fit shows the whole world. "padding" is in percent.
+                "view": {"id": "fit", "allLayers": True, "padding": 30, "zoom": 7, "maxZoom": 9, "noRepeat": True} if fit
+                else {"id": "coords", "lat": 0, "lon": 0, "zoom": 2.25, "maxZoom": 9, "allLayers": True,
+                      "noRepeat": True},
                 "controls": {"showZoom": True, "mouseWheelZoom": True, "showAttribution": False,
                              "showScale": False, "showMeasure": False, "showDebug": False},
                 "basemap": {"type": "xyz", "name": L("Game map"), "noRepeat": True, "config": {
@@ -557,6 +579,12 @@ class Dashboard:
                     "current": {"selected": False, "text": "", "value": ""},
                     "options": [{"selected": True, "text": "", "value": ""}]}
 
+        def one_of(name, label, measurement, field, tag):
+            """One of the values ``tag`` has in the newest snapshot. Asking for
+            the values of the tag instead would also offer what is long gone."""
+            return query_variable(name, label, NEWEST_TIME + source(measurement, [field], rng=NEWEST)
+                                  + f'  |> group()\n  |> distinct(column: "{tag}")\n', multi=False)
+
         names = LANGUAGES[LANG] if LANG != "en" else None
         cargo_names, industry_names = (names.CARGO, names.INDUSTRIES) if names else (None, None)
         known = {
@@ -577,6 +605,10 @@ class Dashboard:
             "minpop": lambda: custom_variable("minpop", "Population", [("Any", "0")] + [
                 (f"{n:,}".replace(",", " ") + " or more", str(n)) for n in (500, 1000, 2000, 5000)], False),
             "town": lambda: text_variable("town", "Town name contains"),
+            "ago": lambda: custom_variable("ago", "Compare with", [
+                ("1 year ago", "1"), ("2 years ago", "2"), ("5 years ago", "5"), ("10 years ago", "10")], False),
+            "oneline": lambda: one_of("oneline", "Line", LINE, "vehicles", "line"),
+            "onestation": lambda: one_of("onestation", "Station", "openttd_station", "waiting", "station"),
             "layer": lambda: custom_variable("layer", "Layers", [(label, value) for value, label in LAYERS],
                                              True, chosen=("stations", "waiting", "routes", "vehicles")),
             "towncargo": lambda: custom_variable("towncargo", "Towns by",
@@ -606,8 +638,9 @@ class Dashboard:
             "refresh": self.refresh, "time": {"from": self.time_from, "to": "now"}, "timezone": "browser",
             "timepicker": {"refresh_intervals": ["15s", "30s", "1m", "5m", "15m"]},
             "annotations": {"list": []},
-            # The other dashboards of the same set, top right.
-            "links": [{"type": "dashboards", "title": "OpenTTD", "tags": [tag], "asDropdown": False,
+            # The other dashboards of the same set, top right: a menu, as a
+            # row of this many would push the panels off the screen.
+            "links": [{"type": "dashboards", "title": L("Dashboards"), "tags": [tag], "asDropdown": True,
                        "includeVars": True, "keepTime": True, "targetBlank": False, "icon": "external link"}],
             "templating": {"list": variables},
             "panels": self.panels,
@@ -828,7 +861,7 @@ def lines():
           '  |> sort(columns: ["profit_last_year"])\n',
         "All lines, worst first. Return is last year's profit divided by what the vehicles are worth now. "
         "\"This year\" restarts every 1 January, so early in a year it says little.",
-        [("line", "Line", None, None), ("vehicle_type", "Type", None, width(110)),
+        [("line", "Line", None, link("openttd-line", "oneline")), ("vehicle_type", "Type", None, width(110)),
          ("cargo", "Cargo", None, width(100)), ("vehicles", "Veh.", "none", width(60)),
          ("profit_last_year", "Profit last year", MONEY, COLOR_TEXT),
          ("profit_this_year", "This year", MONEY, COLOR_TEXT), ("per_vehicle", "Per vehicle", MONEY, COLOR_TEXT),
@@ -856,7 +889,8 @@ def lines():
         + "  |> map(fn: (r) => ({r with age: float(v: r.age_days) / 365.25}))\n"
           '  |> sort(columns: ["profit_last_year"])\n',
         "Every vehicle, worst first. A vehicle younger than two years is not judged by the game yet.",
-        [("vehicle", "Vehicle", None, None), ("line", "Line", None, None), ("route", "Route", None, None),
+        [("vehicle", "Vehicle", None, link("openttd-fleet", "vehicle")),
+         ("line", "Line", None, link("openttd-line", "oneline")), ("route", "Route", None, None),
          ("cargo", "Cargo", None, width(100)), ("profit_last_year", "Profit last year", MONEY, COLOR_TEXT),
          ("profit_this_year", "This year", MONEY, COLOR_TEXT),
          ("age", "Age (years)", "none", width(95) + [{"id": "decimals", "value": 1}]),
@@ -925,7 +959,8 @@ def stations():
           '  |> sort(columns: ["waiting"], desc: true)\n',
         "Every cargo a station handles: how much waits, how the station is rated for it and how long ago a "
         "vehicle last loaded it. Type lists what the station consists of.",
-        [("station", "Station", None, None), ("facilities", "Type", None, width(190)),
+        [("station", "Station", None, link("openttd-station", "onestation")),
+         ("facilities", "Type", None, width(190)),
          ("town", "Town", None, width(120)), ("cargo", "Cargo", None, width(110)),
          ("waiting", "Waiting", "short", width(85)), ("rating", "Rating", "percent", gauge(RATING_STEPS)),
          ("days_since_pickup", "Days since pickup", "none", width(140) + color_text(
@@ -1730,6 +1765,159 @@ def gathered(keys, sums, least=(), most=()):
               "      }),\n  )\n  |> group()\n")
 
 
+def station_points(layer=None, extra=CARGO, where=STATION_TYPE):
+    """The stations of the newest snapshot as points: what waits there, the
+    worst rating and the longest wait for a pickup among the chosen cargo."""
+    return (placed(STATION_CARGO, ["waiting", "rating", "days_since_pickup"], layer, extra, where=where)
+            + gathered(["company_name", "station", "facilities", "town"],
+                       ["waiting"], least=["rating"], most=["days_since_pickup"]))
+
+
+def vehicle_points(layer=None, extra=TYPE, by='"${vehby}"'):
+    """The vehicles of the newest snapshot as points, judged by what the Flux
+    ``by`` says: "profit", "reliability", or anything else for the life left.
+
+    0 needs attention, 1 is worth watching, 2 is fine. A vehicle in its first
+    two years has not had a full year to earn anything yet."""
+    state = (f'if {by} == "profit" then (if r.profit_last_year >= 0.0 then 2.0'
+             f" else if r.age_days < {VEHICLE_YOUNG}.0 then 1.0 else 0.0)"
+             f' else if {by} == "reliability" then (if r.reliability < 50.0 then 0.0'
+             " else if r.reliability < 70.0 then 1.0 else 2.0)"
+             " else (if r.age_days >= r.max_age_days then 0.0"
+             " else if r.max_age_days - r.age_days < 730.0 then 1.0 else 2.0)")
+    return (placed(VEH, ["profit_last_year", "reliability", "age_days", "max_age_days", "load", "capacity",
+                         "broken_down", "stopped", "crashed"], layer, extra)
+            + "  |> map(fn: (r) => ({r with\n"
+              f"      state: {state},\n"
+              "      left: (r.max_age_days - r.age_days) / 365.25,\n"
+              f"      now: if r.crashed > 0.0 then {quoted('Crashed')}"
+              f" else if exists r.broken_down and r.broken_down > 0.0 then {quoted('Broken down')}"
+              f" else if r.stopped > 0.0 then {quoted('Stopped')} else {quoted('Running')},\n"
+              "  }))\n")
+
+
+def line_state(zero, young):
+    """Flux that judges a line as a whole and by its oldest vehicle, as the stars are."""
+    return (f"  |> map(fn: (r) => ({{r with state: if r.profit_last_year >= {zero} then"
+            f" (if r.vehicles_losing > {zero} then 1.0 else 2.0)"
+            f" else if r.oldest_vehicle_days < {young} then 1.0 else 0.0}}))\n")
+
+
+#: What a line is judged by.
+JUDGED = ["profit_last_year", "vehicles_losing", "oldest_vehicle_days"]
+
+
+def route_lines(layer=None, extra=TYPE, only=""):
+    """The way every line takes, in straight pieces: a line has dozens of
+    them, each a series of its own. The numbers stay whole, as nothing here
+    shows them. ``only`` is a condition for the lines to draw."""
+    return (NEWEST_TIME + source(PATH, JUDGED + list(LINE_ENDS), extra, convert=False, rng=NEWEST)
+            + ONE_TABLE + on_layer(layer)
+            + f"  |> filter(fn: (r) => {' and '.join([f'exists r.{column}' for column in LINE_ENDS] + [only] * bool(only))})\n"
+            + line_state(0, VEHICLE_YOUNG))
+
+
+def route_legs(layer=None, extra=TYPE, only=""):
+    """Every leg of a line, at the middle of its way. ``only`` is a condition for the lines to show."""
+    return (placed(LEG, JUDGED + ["vehicles"], layer, extra, where=only)
+            + line_state("0.0", f"{VEHICLE_YOUNG}.0"))
+
+
+def shown(pairs, at=POINT):
+    """Flux that names the columns the way the map's tooltip shows them."""
+    return ("  |> map(fn: (r) => ({" + ", ".join(f"{quoted(name)}: {expr}" for name, expr in pairs)
+            + "".join(f", {column}: r.{column}" for column in at) + "}))\n")
+
+
+def marker(symbol, size_field, color_field, smallest, largest, opacity=0.85, stroke=1):
+    """How a layer of the map draws its rows."""
+    size = {"fixed": smallest, "min": smallest, "max": largest}
+    if size_field:
+        size["field"] = L(size_field)
+    return {"showLegend": False, "style": {
+        "color": {"field": L(color_field), "fixed": BLUE}, "opacity": opacity, "size": size,
+        "lineWidth": stroke,
+        "symbol": {"fixed": f"img/icons/marker/{symbol}.svg", "mode": "fixed"},
+        "symbolAlign": {"horizontal": "center", "vertical": "center"},
+        "rotation": {"fixed": 0, "min": -360, "max": 360, "mode": "mod"},
+        "textConfig": {"fontSize": 12, "offsetX": 0, "offsetY": 0, "textAlign": "center",
+                       "textBaseline": "middle"}}}
+
+
+def heat(field, radius):
+    return {"weight": {"field": L(field), "fixed": 1, "min": 0, "max": 1}, "radius": radius, "blur": 18}
+
+
+def state_names():
+    """The value mapping that names the three states of a vehicle or line."""
+    return [{"type": "value", "options": {
+        str(value): {"text": L(text), "color": color, "index": value}
+        for value, (text, color) in enumerate((("Needs attention", RED), ("Worth watching", AMBER), ("Fine", OK)))}}]
+
+
+def routes_layer(layer=None, extra=TYPE, only=""):
+    """The layer of a map that draws the routes of the lines."""
+    # Only the circle strokes a line; its width is all of the marker that shows.
+    return {"kind": "lines", "name": "Line routes", "config": marker("circle", None, "State", 5, 5, 1, stroke=3),
+            "query": route_lines(layer, extra, only) + shown([("Line", "r.line"), ("State", "r.state")], LINE_ENDS)}
+
+
+def legs_layer(layer=None, extra=TYPE, only=""):
+    """The layer that tells about a route: Grafana says nothing about a line
+    under the pointer, the dot on every leg does."""
+    return {"kind": "markers", "name": "Lines", "config": marker("circle", None, "State", 5, 5, 1),
+            "query": route_legs(layer, extra, only)
+                     + shown([("Line", "r.line"), ("From", "r.origin"), ("To", "r.destination"),
+                              ("Type", "transport(v: r.vehicle_type)"), ("Cargo", "r.cargo"),
+                              ("Vehicles", "r.vehicles"), ("State", "r.state"),
+                              ("Profit last year", "r.profit_last_year")])}
+
+
+def stations_layer(layer=None, extra=CARGO, where=STATION_TYPE):
+    return {"kind": "markers", "name": "Stations", "config": marker("circle", "Waiting", "Rating", 5, 24),
+            "query": station_points(layer, extra, where)
+                     + shown([("Station", "r.station"), ("Type", "facilityNames(v: r.facilities)"),
+                              ("Town", "r.town"), ("Cargo", "r.cargo"), ("Waiting", "r.waiting"),
+                              ("Rating", "r.rating"), ("Days since pickup", "r.days_since_pickup")])}
+
+
+def vehicles_layer(layer=None, extra=TYPE, by='"${vehby}"'):
+    return {"kind": "markers", "name": "Vehicles", "config": marker("star", None, "State", 7, 7, 1),
+            "query": vehicle_points(layer, extra, by)
+                     + shown([("Vehicle", "r.vehicle"), ("Line", "r.line"), ("Cargo", "r.cargo"),
+                              ("State", "r.state"), ("Profit last year", "r.profit_last_year"),
+                              ("Reliability", "r.reliability"), ("Years left", "r.left"), ("Now", "r.now")])}
+
+
+def map_fields():
+    """How the columns the layers of a map show are drawn and written, by name."""
+    def unit(name):
+        return {"id": "unit", "value": name}
+
+    def by_steps(steps):
+        return [{"id": "color", "value": {"mode": "thresholds"}},
+                {"id": "thresholds", "value": {"mode": "absolute", "steps": steps}}]
+
+    def scheme(name):
+        return [{"id": "color", "value": {"mode": name}}, {"id": "min", "value": 0}]
+
+    return [
+        (L("Rating"), [unit("percent"), {"id": "min", "value": 0}, {"id": "max", "value": 100}]
+         + by_steps(RATING_STEPS)),
+        (L("Waiting"), [unit("short")] + scheme("continuous-YlRd")),
+        (L("Vehicles"), scheme("continuous-BlPu") + [{"id": "max", "value": 1}]),
+        (L("Share"), [unit("percentunit"), {"id": "min", "value": 0}, {"id": "max", "value": 1}]
+         + by_steps(SHARE_STEPS)),
+        (L("State"), [{"id": "mappings", "value": state_names()}] + by_steps(STATE_STEPS)),
+        (L("Profit last year"), [unit(MONEY)]), (L("Reliability"), [unit("percent")]),
+        (L("Years left"), [{"id": "decimals", "value": 1}]),
+        (L("Produced per year"), [unit("short")]), (L("Generated per year"), [unit("short")]),
+        (L("Carried"), [unit("short")]), (L("Population"), [unit("short")]),
+        (L("Line"), link("openttd-line", "oneline")),
+        (L("Station"), link("openttd-station", "onestation")), (L("Town"), link("openttd-opportunities", "town")),
+        (L("Industry"), link("openttd-opportunities", "town")), (L("Vehicle"), link("openttd-fleet", "vehicle"))]
+
+
 def world_map():
     d = Dashboard(
         "openttd-map", "OpenTTD Map",
@@ -1741,12 +1929,6 @@ def world_map():
     vehicle_keys = ["company_name", "vehicle_type", "vehicle", "line", "cargo"]
 
     # --- what each layer shows -------------------------------------------------
-    def station_points(layer=None):
-        return (placed(STATION_CARGO, ["waiting", "rating", "days_since_pickup"], layer, CARGO,
-                       where=STATION_TYPE)
-                + gathered(["company_name", "station", "facilities", "town"],
-                           ["waiting"], least=["rating"], most=["days_since_pickup"]))
-
     def town_points(layer=None):
         # The position and what a town generates come from one measurement,
         # the population, where the bridge knows it, from another: a town has
@@ -1774,52 +1956,6 @@ def world_map():
                 + gathered(["industry", "industry_id"], year)
                 + "  |> map(fn: (r) => ({r with share: if r.produced_year > 0.0 then "
                   "r.transported_year / r.produced_year else 0.0}))\n")
-
-    def vehicle_points(layer=None):
-        # 0 needs attention, 1 is worth watching, 2 is fine. A vehicle in its
-        # first two years has not had a full year to earn anything yet.
-        state = ('if "${vehby}" == "profit" then (if r.profit_last_year >= 0.0 then 2.0'
-                 f" else if r.age_days < {VEHICLE_YOUNG}.0 then 1.0 else 0.0)"
-                 ' else if "${vehby}" == "reliability" then (if r.reliability < 50.0 then 0.0'
-                 " else if r.reliability < 70.0 then 1.0 else 2.0)"
-                 " else (if r.age_days >= r.max_age_days then 0.0"
-                 " else if r.max_age_days - r.age_days < 730.0 then 1.0 else 2.0)")
-        return (placed(VEH, ["profit_last_year", "reliability", "age_days", "max_age_days", "load", "capacity",
-                             "broken_down", "stopped", "crashed"], layer, TYPE)
-                + "  |> map(fn: (r) => ({r with\n"
-                  f"      state: {state},\n"
-                  "      left: (r.max_age_days - r.age_days) / 365.25,\n"
-                  f"      now: if r.crashed > 0.0 then {quoted('Crashed')}"
-                  f" else if exists r.broken_down and r.broken_down > 0.0 then {quoted('Broken down')}"
-                  f" else if r.stopped > 0.0 then {quoted('Stopped')} else {quoted('Running')},\n"
-                  "  }))\n")
-
-    def line_state(zero, young):
-        """Flux that judges a line as a whole and by its oldest vehicle, as the stars are."""
-        return (f"  |> map(fn: (r) => ({{r with state: if r.profit_last_year >= {zero} then"
-                f" (if r.vehicles_losing > {zero} then 1.0 else 2.0)"
-                f" else if r.oldest_vehicle_days < {young} then 1.0 else 0.0}}))\n")
-
-    judged = ["profit_last_year", "vehicles_losing", "oldest_vehicle_days"]
-
-    def route_lines(layer=None):
-        """The way every line takes, in straight pieces: a line has dozens of
-        them, each a series of its own. The numbers stay whole, as nothing
-        here shows them."""
-        return (NEWEST_TIME + source(PATH, judged + list(LINE_ENDS), TYPE, convert=False, rng=NEWEST)
-                + ONE_TABLE + on_layer(layer)
-                + f"  |> filter(fn: (r) => {' and '.join(f'exists r.{column}' for column in LINE_ENDS)})\n"
-                + line_state(0, VEHICLE_YOUNG))
-
-    def route_legs(layer=None):
-        """Every leg of a line, at the middle of its way."""
-        return (placed(LEG, judged + ["vehicles"], layer, TYPE)
-                + line_state("0.0", f"{VEHICLE_YOUNG}.0"))
-
-    def columns(pairs, at=POINT):
-        """Flux that names the columns the way the map's tooltip shows them."""
-        return ("  |> map(fn: (r) => ({" + ", ".join(f"{quoted(name)}: {expr}" for name, expr in pairs)
-                + "".join(f", {column}: r.{column}" for column in at) + "}))\n")
 
     # --- the numbers above the map --------------------------------------------
     d.stat("Poor ratings", 0,
@@ -1856,76 +1992,26 @@ def world_map():
     d.snapshot_age()
 
     # --- the map ------------------------------------------------------------
-    def marker(symbol, size_field, color_field, smallest, largest, opacity=0.85, stroke=1):
-        size = {"fixed": smallest, "min": smallest, "max": largest}
-        if size_field:
-            size["field"] = L(size_field)
-        return {"showLegend": False, "style": {
-            "color": {"field": L(color_field), "fixed": BLUE}, "opacity": opacity, "size": size,
-            "lineWidth": stroke,
-            "symbol": {"fixed": f"img/icons/marker/{symbol}.svg", "mode": "fixed"},
-            "symbolAlign": {"horizontal": "center", "vertical": "center"},
-            "rotation": {"fixed": 0, "min": -360, "max": 360, "mode": "mod"},
-            "textConfig": {"fontSize": 12, "offsetX": 0, "offsetY": 0, "textAlign": "center",
-                           "textBaseline": "middle"}}}
-
-    def heat(field, radius):
-        return {"weight": {"field": L(field), "fixed": 1, "min": 0, "max": 1}, "radius": radius, "blur": 18}
-
     layers = [
         {"kind": "heatmap", "name": "Waiting heat map", "config": heat("Waiting", 14),
          "query": placed(STATION_CARGO, ["waiting"], "waiting", CARGO, where=STATION_TYPE)
-                  + columns([("Waiting", "r.waiting")])},
+                  + shown([("Waiting", "r.waiting")])},
         {"kind": "heatmap", "name": "Traffic heat map", "config": heat("Vehicles", 9),
-         "query": placed(VEH, ["capacity"], "traffic", TYPE) + columns([("Vehicles", "1.0")])},
-        # Only the circle strokes a line; its width is all of the marker that shows.
-        {"kind": "lines", "name": "Line routes", "config": marker("circle", None, "State", 5, 5, 1, stroke=3),
-         "query": route_lines("routes") + columns([("Line", "r.line"), ("State", "r.state")], LINE_ENDS)},
-        # Grafana says nothing about a line under the pointer: the dot on every leg does.
-        {"kind": "markers", "name": "Lines", "config": marker("circle", None, "State", 5, 5, 1),
-         "query": route_legs("routes")
-                  + columns([("Line", "r.line"), ("From", "r.origin"), ("To", "r.destination"),
-                             ("Type", "transport(v: r.vehicle_type)"), ("Cargo", "r.cargo"),
-                             ("Vehicles", "r.vehicles"), ("State", "r.state"),
-                             ("Profit last year", "r.profit_last_year")])},
+         "query": placed(VEH, ["capacity"], "traffic", TYPE) + shown([("Vehicles", "1.0")])},
+        routes_layer("routes"), legs_layer("routes"),
         {"kind": "markers", "name": "Industries", "config": marker("triangle", "Produced per year", "Share", 5, 16),
          "query": industry_points("industries")
-                  + columns([("Industry", "r.industry"), ("Cargo", "r.cargo"),
+                  + shown([("Industry", "r.industry"), ("Cargo", "r.cargo"),
                              ("Produced per year", "r.produced_year"), ("Carried", "r.transported_year"),
                              ("Share", "r.share")])},
         {"kind": "markers", "name": "Towns", "config": marker("square", "Generated per year", "Share", 5, 20),
          "query": town_points("towns")
-                  + columns([("Town", "r.town"), ("Population", "r.population"),
+                  + shown([("Town", "r.town"), ("Population", "r.population"),
                              ("Generated per year", "r.produced_year"), ("Carried", "r.transported_year"),
                              ("Share", "r.share")])},
-        {"kind": "markers", "name": "Stations", "config": marker("circle", "Waiting", "Rating", 5, 24),
-         "query": station_points("stations")
-                  + columns([("Station", "r.station"), ("Type", "facilityNames(v: r.facilities)"),
-                             ("Town", "r.town"), ("Cargo", "r.cargo"), ("Waiting", "r.waiting"),
-                             ("Rating", "r.rating"), ("Days since pickup", "r.days_since_pickup")])},
-        {"kind": "markers", "name": "Vehicles", "config": marker("star", None, "State", 7, 7, 1),
-         "query": vehicle_points("vehicles")
-                  + columns([("Vehicle", "r.vehicle"), ("Line", "r.line"), ("Cargo", "r.cargo"),
-                             ("State", "r.state"), ("Profit last year", "r.profit_last_year"),
-                             ("Reliability", "r.reliability"), ("Years left", "r.left"), ("Now", "r.now")])},
+        stations_layer("stations"), vehicles_layer("vehicles"),
     ]
 
-    def unit(name):
-        return {"id": "unit", "value": name}
-
-    def by_steps(steps):
-        return [{"id": "color", "value": {"mode": "thresholds"}},
-                {"id": "thresholds", "value": {"mode": "absolute", "steps": steps}}]
-
-    def scheme(name):
-        return [{"id": "color", "value": {"mode": name}}, {"id": "min", "value": 0}]
-
-    def link(dashboard, variable):
-        return [{"id": "links", "value": link_to(dashboard, variable)}]
-
-    states = [{"type": "value", "options": {
-        str(value): {"text": L(text), "color": color, "index": value}
-        for value, (text, color) in enumerate((("Needs attention", RED), ("Worth watching", AMBER), ("Fine", OK)))}}]
     d.worldmap(
         "Map", 0, 3, 16, 19,
         "The game map as the newest savegame has it, with the layers chosen above. Circles are stations: "
@@ -1936,21 +2022,7 @@ def world_map():
         "ones lost money last year, amber ones have a losing vehicle or are too new to judge. The heat "
         "maps show where cargo piles up and where vehicles crowd. Point at anything for its numbers, at "
         "the dot on a route for the line; scroll to zoom.",
-        layers,
-        [(L("Rating"), [unit("percent"), {"id": "min", "value": 0}, {"id": "max", "value": 100}]
-          + by_steps(RATING_STEPS)),
-         (L("Waiting"), [unit("short")] + scheme("continuous-YlRd")),
-         (L("Vehicles"), scheme("continuous-BlPu") + [{"id": "max", "value": 1}]),
-         (L("Share"), [unit("percentunit"), {"id": "min", "value": 0}, {"id": "max", "value": 1}]
-          + by_steps(SHARE_STEPS)),
-         (L("State"), [{"id": "mappings", "value": states}] + by_steps(STATE_STEPS)),
-         (L("Profit last year"), [unit(MONEY)]), (L("Reliability"), [unit("percent")]),
-         (L("Years left"), [{"id": "decimals", "value": 1}]),
-         (L("Produced per year"), [unit("short")]), (L("Generated per year"), [unit("short")]),
-         (L("Carried"), [unit("short")]), (L("Population"), [unit("short")]),
-         (L("Line"), link("openttd-lines", "line")),
-         (L("Station"), link("openttd-stations", "station")), (L("Town"), link("openttd-opportunities", "town")),
-         (L("Industry"), link("openttd-opportunities", "town")), (L("Vehicle"), link("openttd-fleet", "vehicle"))])
+        layers, map_fields())
 
     # --- the lists beside it ------------------------------------------------
     d.table(
@@ -1958,7 +2030,7 @@ def world_map():
         station_points() + '  |> sort(columns: ["waiting"], desc: true)\n',
         "The selected stations, fullest first, with their worst rating for the selected cargo. "
         "Click a name for the station's details.",
-        [("station", "Station", None, link("openttd-stations", "station")),
+        [("station", "Station", None, link("openttd-station", "onestation")),
          ("waiting", "Waiting", "short", width(85)), ("rating", "Rating", "percent", gauge(RATING_STEPS))])
     untouched = "  |> filter(fn: (r) => r.transported_year == 0.0)\n"
     d.table(
@@ -1982,15 +2054,1157 @@ def world_map():
                            '  |> sort(columns: ["state", "profit_last_year"])\n',
         "Vehicles that need attention or are worth watching by what Vehicles by says: a loss last year, "
         "low reliability or little life left.",
-        [("vehicle", "Vehicle", None, link("openttd-fleet", "vehicle")), ("line", "Line", None, None),
+        [("vehicle", "Vehicle", None, link("openttd-fleet", "vehicle")),
+         ("line", "Line", None, link("openttd-line", "oneline")),
          ("profit_last_year", "Profit last year", MONEY, COLOR_TEXT + width(120)),
-         ("state", "State", None, width(125) + [{"id": "mappings", "value": states},
+         ("state", "State", None, width(125) + [{"id": "mappings", "value": state_names()},
                                                 {"id": "custom.cellOptions", "value": {"type": "color-text"}}])])
     return d
 
 
+# =============================================================================
+# Capacity: where a line needs more vehicles and where it has too many
+# =============================================================================
+
+def let(name, flux):
+    """Flux that gives the stream ``flux`` a name, for the rest of the query to build on."""
+    return f"{name} = " + flux.rstrip("\n").replace("\n", "\n  ") + "\n\n"
+
+
+def newest(measurement, fields, extra="", company=True):
+    """One table of the newest snapshot, after ``NEWEST_TIME``: a row per
+    series and a column per field, in the numbers the bridge wrote."""
+    return source(measurement, fields, extra, company, convert=False, rng=NEWEST) + ONE_TABLE
+
+
+def folded(keys, identity, step):
+    """Flux that makes one row of the rows that share ``keys``: ``identity`` is
+    where a column starts and ``step`` what a row makes of it, both by column."""
+    return (f"  |> group(columns: {json.dumps(keys)})\n"
+            "  |> reduce(\n"
+            f"      identity: {{{', '.join(f'{c}: {v}' for c, v in identity.items())}}},\n"
+            "      fn: (r, accumulator) => ({\n"
+            + "".join(f"          {c}: {v},\n" for c, v in step.items())
+            + "      }),\n  )\n  |> group()\n")
+
+
+def summed(*columns):
+    """The ``step`` of :func:`folded` that adds a column up."""
+    return {c: f"accumulator.{c} + r.{c}" for c in columns}
+
+
+def whichever(*columns):
+    """The ``step`` of :func:`folded` for rows of two kinds: a column keeps
+    the value of the row that has it."""
+    return {c: f"if exists r.{c} then r.{c} else accumulator.{c}" for c in columns}
+
+
+#: How a line stands: the number the queries give it, what it is called and its colour.
+VERDICTS = (("Far behind", RED), ("More vehicles", AMBER), ("Fine", OK), ("Could spare some", BLUE))
+#: A line is behind when this many loads of its whole fleet wait at its stops,
+#: or when one of them is rated below what the game calls mediocre, and far
+#: behind from this many loads.
+BEHIND_LOADS, BEHIND_RATING, FAR_BEHIND_LOADS = 1.0, 38, 5.0
+#: It could spare a vehicle when hardly anything waits, its stops are rated
+#: good and the vehicles were mostly empty when the game was saved.
+SPARE_LOADS, SPARE_RATING, SPARE_USE = 0.1, 62, 0.3
+
+
+def line_loads(chosen):
+    """Flux that defines ``carried``, a row for every stop of a line and cargo
+    the line carries with what waits there, and ``loads``, a row per line and
+    cargo: its vehicles and what waits for them at all its stops together.
+
+    A line is tied to its stops by its legs and to the cargo by its vehicles,
+    so a line that carries two cargoes has two rows. A pile at a stop that
+    several lines call at is split between them by what their vehicles hold."""
+    line = ["company_name", "line", "cargo"]
+    called = "legs |> map(fn: (r) => ({{company_name: r.company_name, line: r.line, station: r.{}}}))"
+    return (
+        NEWEST_TIME
+        + let("fleet", newest(VEH, ["capacity", "load"], chosen)
+              + folded(["company_name", "vehicle_type"] + line[1:], {"vehicles": 0, "capacity": 0, "load": 0},
+                       {"vehicles": "accumulator.vehicles + 1", **summed("capacity", "load")})
+              + "  |> filter(fn: (r) => r.capacity > 0)\n")
+        + let("legs", newest(LEG, ["vehicles"], chosen))
+        + let("calls", f"union(tables: [\n    {called.format('origin')},\n    {called.format('destination')},\n])\n"
+              '  |> group(columns: ["company_name", "line", "station"])\n  |> limit(n: 1)\n  |> group()\n')
+        # A station is known by its name alone: an oil rig belongs to no company.
+        + let("piles", newest(STATION_CARGO, ["waiting", "rating", "days_since_pickup"], company=False)
+              + '  |> keep(columns: ["station", "cargo", "waiting", "rating", "days_since_pickup"])\n')
+        + let("stops", 'join(tables: {stop: join(tables: {call: calls, pile: piles}, on: ["station"]), fleet: fleet},'
+                       f" on: {json.dumps(line)})\n")
+        # Lines that share a stop share its pile, by what their vehicles hold.
+        + let("serving", 'stops\n  |> group(columns: ["station", "cargo"])\n  |> sum(column: "capacity")\n'
+                         '  |> group()\n  |> rename(columns: {capacity: "serving"})\n')
+        + let("carried", 'join(tables: {stop: stops, all: serving}, on: ["station", "cargo"])\n'
+                         "  |> map(fn: (r) => ({r with share: float(v: r.waiting) * float(v: r.capacity)"
+                         " / float(v: r.serving)}))\n")
+        + let("waits", "carried\n" + folded(
+            line, {"waiting": 0.0, "rating": 1000},
+            {"waiting": "accumulator.waiting + r.share",
+             "rating": "if r.rating < accumulator.rating then r.rating else accumulator.rating"}))
+        + let("loads", "union(tables: [fleet, waits])\n" + folded(
+            line, {"vehicle_type": '""', "vehicles": 0, "capacity": 0, "load": 0, "waiting": 0.0, "rating": -1},
+            whichever("vehicle_type", "vehicles", "capacity", "load", "waiting", "rating"))
+              + "  |> filter(fn: (r) => r.vehicles > 0)\n"
+                "  |> map(fn: (r) => ({r with\n"
+                "      fills: r.waiting / float(v: r.capacity),\n"
+                "      use: float(v: r.load) / float(v: r.capacity),\n"
+                f"      cargo: {cargo_of()},\n"
+                "  }))\n"
+                "  |> map(fn: (r) => ({r with\n"
+                f"      verdict: if r.fills >= {FAR_BEHIND_LOADS} then 0\n"
+                f"          else if r.fills >= {BEHIND_LOADS} or (r.rating >= 0 and r.rating < {BEHIND_RATING}) then 1\n"
+                f"          else if r.vehicles > 1 and r.fills < {SPARE_LOADS} and r.use < {SPARE_USE}"
+                f" and r.rating >= {SPARE_RATING} then 3 else 2,\n"
+                '      place: r.line + " · " + r.cargo,\n'
+                "  }))\n"))
+
+
+def capacity():
+    d = Dashboard(
+        "openttd-capacity", "OpenTTD Capacity",
+        "Where a line needs more vehicles and where it has more than it fills. Every line is set against "
+        "what waits at its stops: the cargo it carries, how the stops are rated for it and how full its "
+        "vehicles were when the game was saved. Needs the savegame reader with a map (OTTD_SAVE_DIR and "
+        "OTTD_MAP_DIR), as the stops of a line come with its route.", ["type", "line"])
+    chosen = TYPE + ' and r.line =~ /(?i)${line:regex}/'
+    loads = line_loads(chosen)
+    verdicts = [{"type": "value", "options": {
+        str(value): {"text": L(text), "color": color, "index": value}
+        for value, (text, color) in enumerate(VERDICTS)}}]
+    no_rating = [{"type": "value", "options": {"-1": {"text": "–", "index": 0}}}]
+    top = '  |> sort(columns: ["{}"], desc: {})\n  |> limit(n: {})\n'
+
+    d.stat("Lines and cargoes", 0, loads + 'loads\n  |> count(column: "vehicles")\n',
+           "Lines with vehicles that carry something, counted once for every cargo they carry.", no_value="0")
+    d.stat("Far behind", 3,
+           loads + 'loads\n  |> filter(fn: (r) => r.verdict == 0)\n  |> count(column: "vehicles")\n',
+           f"Lines with {FAR_BEHIND_LOADS:.0f} or more loads of their whole fleet waiting at their stops.",
+           no_value="0", thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
+    d.stat("Too few vehicles", 6,
+           loads + 'loads\n  |> filter(fn: (r) => r.verdict == 1)\n  |> count(column: "vehicles")\n',
+           f"Lines with at least a whole fleet's load waiting at their stops, or with a stop rated below "
+           f"{BEHIND_RATING} % for their cargo.", no_value="0",
+           thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
+    d.stat("Could spare some", 9,
+           loads + 'loads\n  |> filter(fn: (r) => r.verdict == 3)\n  |> count(column: "vehicles")\n',
+           f"Lines with several vehicles, less than {SPARE_LOADS * 100:.0f} % of a fleet's load waiting, every "
+           f"stop rated {SPARE_RATING} % or better and vehicles less than {SPARE_USE * 100:.0f} % full when the "
+           "game was saved.",
+           no_value="0", thresholds=[{"color": "text", "value": None}, {"color": BLUE, "value": 1}])
+    d.stat("In use", 12,
+           loads + "loads\n" + folded([], {"load": 0, "capacity": 0}, summed("load", "capacity"))
+           + "  |> map(fn: (r) => ({_value: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0}))\n",
+           "Share of that capacity that was loaded when the game was saved. Vehicles that carry cargo one "
+           "way and return empty cannot get much above half.", unit="percentunit", decimals=0)
+    d.stat("Furthest behind", 15,
+           loads + "loads\n" + top.format("fills", "true", 1) + '  |> keep(columns: ["place"])\n',
+           "The line with the most cargo waiting at its stops for what its vehicles hold.", text_field="place")
+    d.stat("Emptiest", 18,
+           loads + "loads\n  |> filter(fn: (r) => r.vehicles > 1)\n" + top.format("use", "false", 1)
+           + '  |> keep(columns: ["place"])\n',
+           "The line with several vehicles that were the emptiest when the game was saved.", text_field="place")
+    d.snapshot_age()
+
+    d.bars("Most waiting for what the line holds", 0, 3, 7, 10,
+           loads + "loads\n" + top.format("fills", "true", 12)
+           + f'  |> map(fn: (r) => ({{place: r.place, {quoted("Fleet loads waiting")}: r.fills}}))\n',
+           "The 12 lines with the most cargo at their stops, counted in loads of all their vehicles "
+           "together: at 2 the whole fleet would have to load twice to clear what waits now.",
+           "place", decimals=1, minimum=0,
+           thresholds=[{"color": BLUE, "value": None}, {"color": AMBER, "value": BEHIND_LOADS},
+                       {"color": RED, "value": FAR_BEHIND_LOADS}])
+    d.table(
+        "Lines and what waits for them", 7, 3, 17, 10,
+        loads + "loads\n  |> map(fn: (r) => ({r with vehicle_type: transport(v: r.vehicle_type)}))\n"
+        '  |> sort(columns: ["fills"], desc: true)\n  |> sort(columns: ["verdict"])\n',
+        "Every line and cargo, the ones that need vehicles first. Waiting adds up the line's cargo at "
+        "all its stops; a pile at a stop several lines call at is split between them by what their "
+        "vehicles hold. Fleet loads is that pile in loads of all the line's vehicles together, and "
+        "Lowest rating the worst among its stops.",
+        [("line", "Line", None, link("openttd-line", "oneline")), ("vehicle_type", "Type", None, width(105)),
+         ("cargo", "Cargo", None, width(95)), ("vehicles", "Veh.", "none", width(55)),
+         ("capacity", "Capacity", "short", width(95)),
+         ("use", "In use", "percentunit", width(85) + [{"id": "decimals", "value": 0}]),
+         ("waiting", "Waiting", "short", width(85)),
+         ("fills", "Fleet loads", "none", width(150) + [{"id": "decimals", "value": 1}] + color_text(
+             [{"color": "text", "value": None}, {"color": AMBER, "value": BEHIND_LOADS},
+              {"color": RED, "value": FAR_BEHIND_LOADS}])),
+         ("rating", "Lowest rating", "percent",
+          gauge(RATING_STEPS) + [{"id": "mappings", "value": no_rating}] + width(165)),
+         ("verdict", "Verdict", None, width(150) + [{"id": "mappings", "value": verdicts},
+                                                    {"id": "custom.cellOptions", "value": {"type": "color-text"}}]),
+         ("company_name", "Company", None, None)])
+
+    d.bars("Emptiest vehicles", 0, 13, 7, 9,
+           loads + "loads\n  |> filter(fn: (r) => r.vehicles > 1)\n" + top.format("use", "false", 12)
+           + f'  |> map(fn: (r) => ({{place: r.place, {quoted("In use")}: r.use}}))\n',
+           "The 12 lines with several vehicles whose vehicles were the emptiest when the game was saved. "
+           "One snapshot can catch a line at a bad moment: look at it again after the next save.",
+           "place", unit="percentunit", decimals=0, minimum=0)
+    d.table(
+        "Stops of these lines", 7, 13, 12, 9,
+        loads + "carried\n"
+        f"  |> map(fn: (r) => ({{r with cargo: {cargo_of()}}}))\n"
+        '  |> sort(columns: ["waiting"], desc: true)\n',
+        "What waits at each stop of each line, of the cargo the line carries, the largest piles first. "
+        "For this line is the part of the pile that falls to the line when other lines call there too.",
+        [("station", "Station", None, link("openttd-station", "onestation")),
+         ("line", "Line", None, link("openttd-line", "oneline")),
+         ("cargo", "Cargo", None, width(95)), ("waiting", "Waiting", "short", width(80)),
+         ("share", "For this line", "short", width(125)),
+         ("rating", "Rating", "percent", gauge(RATING_STEPS)),
+         ("days_since_pickup", "Days since pickup", "none", width(145))])
+    d.timeseries(
+        "Capacity in use", 19, 13, 5, 9,
+        source(LINE, ["load", "capacity"], chosen) + WINDOW
+        + '  |> group(columns: ["_time", "vehicle_type", "_field"])\n  |> sum()\n  |> group()\n'
+          '  |> pivot(rowKey: ["_time", "vehicle_type"], columnKey: ["_field"], valueColumn: "_value")\n'
+          "  |> map(fn: (r) => ({_time: r._time, vehicle_type: transport(v: r.vehicle_type),\n"
+          "      _value: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0}))\n"
+        + wide("vehicle_type"),
+        "Share of the capacity of the selected lines that was loaded at each snapshot, by vehicle type.",
+        unit="percentunit", colors=TYPE_COLORS, minimum=0, maximum=1)
+    return d
+
+
+# =============================================================================
+# Line and Station: one of them in detail
+# =============================================================================
+
+def after_newest(definitions, query):
+    """``query``, which reads the newest snapshot, with ``definitions`` it
+    builds on put where they can use that snapshot too."""
+    assert query.startswith(NEWEST_TIME)
+    return NEWEST_TIME + definitions + query.removeprefix(NEWEST_TIME)
+
+
+def with_before(layer, definitions):
+    """A layer of a map whose query builds on ``definitions``."""
+    return {**layer, "query": after_newest(definitions, layer["query"])}
+
+
+def ends_of(legs, one="origin", other="destination"):
+    """Flux for the names at both ends of the rows of the stream ``legs``, as a list."""
+    return ("union(tables: [\n"
+            f"    {legs} |> map(fn: (r) => ({{_value: r.{one}}})),\n"
+            f"    {legs} |> map(fn: (r) => ({{_value: r.{other}}})),\n"
+            '])\n  |> findColumn(fn: (key) => true, column: "_value")\n')
+
+
+def line_detail():
+    d = Dashboard(
+        "openttd-line", "OpenTTD Line",
+        "One line in detail: what it earns, how full its vehicles are, where it goes and what waits at its "
+        "stops. Choose the line above, or click a line on another dashboard. Needs the savegame reader "
+        "with a map (OTTD_SAVE_DIR and OTTD_MAP_DIR) for the route and the stops.", ["oneline", "mapversion"])
+    one = " and r.line == ${oneline:doublequote}"
+    keys = ["company_name", "vehicle_type", "line", "cargo"]
+    now = pivoted(LINE, ["vehicles", "profit_last_year", "capacity", "load"], keys, one)
+    stops = let("legs", newest(LEG, ["vehicles"], one)) + let("stops", ends_of("legs"))
+
+    def total(field):
+        return latest(LINE, [field], one) + "  |> sum()\n"
+
+    d.stat("Carries", 0,
+           now + f'  |> map(fn: (r) => ({{text: transport(v: r.vehicle_type) + " · " + r.cargo}}))\n  |> limit(n: 1)\n',
+           "What kind of vehicles the line has and what they carry.", text_field="text")
+    d.stat("Vehicles", 3, total("vehicles"), "Vehicles on the line.", no_value="0")
+    d.stat("Profit last year", 6, total("profit_last_year"),
+           "Profit of its vehicles in the last finished game year: income minus running costs.",
+           unit=MONEY, thresholds=SIGN_STEPS)
+    d.stat("This year", 9, total("profit_this_year"),
+           "Profit of its vehicles in the running game year. It restarts every 1 January.",
+           unit=MONEY, thresholds=SIGN_STEPS)
+    d.stat("Per vehicle", 12,
+           now + "  |> map(fn: (r) => ({_value: float(v: r.profit_last_year) / float(v: r.vehicles)}))\n  |> mean()\n",
+           "Last year's profit divided by the number of vehicles.", unit=MONEY, thresholds=SIGN_STEPS)
+    d.stat("In use", 15,
+           now + "  |> map(fn: (r) => ({_value: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity)"
+                 " else 0.0}))\n  |> mean()\n",
+           "Share of the capacity of its vehicles that was loaded when the game was saved.",
+           unit="percentunit", decimals=0)
+    d.stat("Stops", 18, total("stations"), "Different stations in the orders of its vehicles.", no_value="0")
+    d.snapshot_age()
+
+    d.timeseries(
+        "Profit", 0, 3, 6, 10,
+        source(LINE, ["profit_last_year", "profit_this_year"], one) + WINDOW
+        + '  |> group(columns: ["_time", "_field"])\n  |> sum()\n  |> group()\n'
+          '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
+          f'  |> map(fn: (r) => ({{_time: r._time, {quoted("Last finished year")}: r.profit_last_year, '
+          f'{quoted("Running year")}: r.profit_this_year}}))\n  |> sort(columns: ["_time"])\n',
+        "Profit of the line at each snapshot. The last finished year changes once a game year; the running "
+        "year climbs from 1 January and starts again.", unit=MONEY,
+        colors={"Last finished year": BLUE, "Running year": ORANGE})
+    d.worldmap(
+        "Route", 6, 3, 8, 10,
+        "Where the line goes, along the rails and roads, or straight for ships and aircraft. Circles are "
+        "its stops: the larger, the more is waiting there; the colour is the worst rating. Stars are its "
+        "vehicles: red ones lost money last year. Point at anything for its numbers.",
+        [routes_layer(None, one), legs_layer(None, one),
+         with_before(stations_layer(None, "", "contains(value: r.station, set: stops)"), stops),
+         vehicles_layer(None, one, '"profit"')],
+        map_fields(), fit=True)
+    d.table(
+        "Vehicles", 14, 3, 10, 10,
+        pivoted(VEH, ["profit_last_year", "profit_this_year", "age_days", "reliability", "load", "capacity"],
+                ["company_name", "vehicle_type", "vehicle", "line", "route", "cargo"], one)
+        + "  |> map(fn: (r) => ({r with\n"
+          "      age: float(v: r.age_days) / 365.25,\n"
+          "      use: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0,\n"
+          "  }))\n"
+          '  |> sort(columns: ["profit_last_year"])\n',
+        "The vehicles of the line, the one that earned the least first. A vehicle younger than two years "
+        "has not had a full year to earn anything yet.",
+        [("vehicle", "Vehicle", None, link("openttd-fleet", "vehicle")),
+         ("profit_last_year", "Profit last year", MONEY, COLOR_TEXT),
+         ("profit_this_year", "This year", MONEY, COLOR_TEXT),
+         ("age", "Age (years)", "none", width(110) + [{"id": "decimals", "value": 1}]),
+         ("reliability", "Reliability", "percent", width(115)),
+         ("use", "In use", "percentunit", width(90) + [{"id": "decimals", "value": 0}])])
+
+    d.timeseries(
+        "Capacity in use", 0, 13, 6, 9,
+        source(LINE, ["load", "capacity"], one) + WINDOW
+        + '  |> group(columns: ["_time", "_field"])\n  |> sum()\n  |> group()\n'
+          '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
+          f'  |> map(fn: (r) => ({{_time: r._time, {quoted("In use")}: if r.capacity > 0 then'
+          " float(v: r.load) / float(v: r.capacity) else 0.0}))\n"
+          '  |> sort(columns: ["_time"])\n',
+        "Share of the capacity of its vehicles that was loaded at each snapshot. One snapshot can catch the "
+        "line at a bad moment; the run of them shows how full it travels.",
+        unit="percentunit", minimum=0, maximum=1, colors={"In use": BLUE}, legend=False)
+    d.timeseries(
+        "Waiting at its stops", 6, 13, 8, 9,
+        NEWEST_TIME + stops
+        + let("cargoes", newest(VEH, ["capacity"], one)
+              + '  |> findColumn(fn: (key) => true, column: "cargo")\n')
+        + source(STATION_CARGO, ["waiting"], company=False)
+        + "  |> filter(fn: (r) => contains(value: r.station, set: stops)"
+          " and contains(value: r.cargo, set: cargoes))\n" + WINDOW
+        + '  |> group(columns: ["_time", "station"])\n  |> sum()\n' + wide("station"),
+        "What waits at each of its stops at each snapshot, of the cargo the line carries. A pile that "
+        "keeps growing needs more or bigger vehicles.", unit="short", minimum=0)
+    d.table(
+        "Stops", 14, 13, 10, 9,
+        line_loads(one) + "carried\n"
+        f"  |> map(fn: (r) => ({{r with cargo: {cargo_of()}}}))\n"
+        '  |> sort(columns: ["waiting"], desc: true)\n',
+        "What waits at each stop, of the cargo the line carries, and how the stop is rated for it. For "
+        "this line is the part of the pile that falls to the line when other lines call there too.",
+        [("station", "Station", None, link("openttd-station", "onestation")),
+         ("cargo", "Cargo", None, width(95)), ("waiting", "Waiting", "short", width(80)),
+         ("share", "For this line", "short", width(125)),
+         ("rating", "Rating", "percent", gauge(RATING_STEPS)),
+         ("days_since_pickup", "Days since pickup", "none", width(145))])
+    return d
+
+
+def station_detail():
+    d = Dashboard(
+        "openttd-station", "OpenTTD Station",
+        "One station in detail: what waits there, how it is rated for each cargo and which lines call "
+        "there. Choose the station above, or click a station on another dashboard. Needs the savegame "
+        "reader (OTTD_SAVE_DIR), with a map (OTTD_MAP_DIR) for the lines and the map.",
+        ["onestation", "mapversion"])
+    name = "${onestation:doublequote}"
+    one = f" and r.station == {name}"
+    here = f" and (r.origin == {name} or r.destination == {name})"
+    calling = let("lines", newest(LEG, ["vehicles"], here) + '  |> findColumn(fn: (key) => true, column: "line")\n')
+
+    def now(field):
+        return latest(STATION_CARGO, [field], one)
+
+    d.stat("Consists of", 0,
+           latest("openttd_station", ["waiting"], one)
+           + "  |> map(fn: (r) => ({text: facilityNames(v: r.facilities)}))\n",
+           "What the station has: a train station, a lorry station, a bus stop, an airport, a harbour.",
+           text_field="text")
+    d.stat("Town", 3, latest("openttd_station", ["waiting"], one) + '  |> keep(columns: ["town"])\n',
+           "The town the station belongs to.", text_field="town")
+    d.stat("Waiting now", 6, now("waiting") + "  |> sum()\n",
+           "Units of all cargo waiting at the station.", unit="short", no_value="0")
+    d.stat("Cargo types", 9, now("waiting") + "  |> count()\n",
+           "Cargoes the station has a rating for: the ones a vehicle has loaded here.", no_value="0")
+    d.stat("Lowest rating", 12, now("rating") + "  |> min()\n",
+           "The worst of its ratings. The share of produced cargo a station receives grows with its rating.",
+           unit="percent", decimals=0, thresholds=RATING_STEPS)
+    d.stat("Without pickup", 15, now("days_since_pickup") + "  |> max()\n",
+           "Days since a vehicle last loaded the cargo that has waited the longest.", unit="suffix: d",
+           no_value="0", thresholds=[{"color": "text", "value": None}, {"color": AMBER, "value": 30},
+                                     {"color": RED, "value": 90}])
+    d.stat("Lines calling", 18,
+           NEWEST_TIME + newest(LEG, ["vehicles"], here)
+           + '  |> distinct(column: "line")\n  |> count()\n',
+           "Lines that have the station in their orders.", no_value="0")
+    d.snapshot_age()
+
+    def history(field):
+        return (source(STATION_CARGO, [field], one) + WINDOW
+                + '  |> group(columns: ["_time", "cargo"])\n  |> max()\n' + wide("cargo"))
+
+    d.timeseries("Waiting by cargo", 0, 3, 8, 10, history("waiting"),
+                 "What waits at the station at each snapshot, stacked by cargo. A pile that keeps growing "
+                 "needs more or bigger vehicles.", unit="short", stacked=True, minimum=0)
+    d.timeseries("Rating by cargo", 8, 3, 8, 10, history("rating"),
+                 "How the station is rated for each cargo at each snapshot. Ratings fall when vehicles come "
+                 "rarely, load slowly or are old, and below 50 % the station receives less of what is produced.",
+                 unit="percent", minimum=0, maximum=100)
+    d.table(
+        "Cargo now", 16, 3, 8, 10,
+        pivoted(STATION_CARGO, ["waiting", "rating", "days_since_pickup"],
+                ["company_name", "station", "cargo"], one)
+        + '  |> sort(columns: ["waiting"], desc: true)\n',
+        "Every cargo the station handles: how much waits, how the station is rated for it and how long "
+        "ago a vehicle last loaded it.",
+        [("cargo", "Cargo", None, None), ("waiting", "Waiting", "short", width(85)),
+         ("rating", "Rating", "percent", gauge(RATING_STEPS)),
+         ("days_since_pickup", "Days since pickup", "none", width(140) + color_text(
+             [{"color": "text", "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}]))])
+
+    d.table(
+        "Lines that call here", 0, 13, 10, 9,
+        NEWEST_TIME + newest(LEG, ["vehicles", "profit_last_year"], here)
+        + f"  |> map(fn: (r) => ({{r with other: if r.origin == {name} then r.destination else r.origin}}))\n"
+        + folded(["company_name", "vehicle_type", "line", "cargo"], {"vehicles": 0, "profit": 0, "to": '""'},
+                 {"vehicles": "r.vehicles", "profit": "r.profit_last_year",
+                  "to": 'if accumulator.to == "" then r.other else accumulator.to + ", " + r.other'})
+        + "  |> map(fn: (r) => ({r with\n"
+          "      vehicle_type: transport(v: r.vehicle_type),\n"
+          f"      cargo: {cargo_of()},\n"
+          f"      profit: r.profit * {RATE},\n"
+          "  }))\n"
+          '  |> sort(columns: ["profit"])\n',
+        "The lines that have the station in their orders, the one that earned the least first, and "
+        "where their vehicles go from here. Click a line for its details.",
+        [("line", "Line", None, link("openttd-line", "oneline")), ("vehicle_type", "Type", None, width(110)),
+         ("cargo", "Cargo", None, width(95)), ("vehicles", "Veh.", "none", width(55)),
+         ("profit", "Profit last year", MONEY, COLOR_TEXT + width(125)),
+         ("to", "Next stops", None, None)])
+    reach = "contains(value: r.line, set: lines)"
+    d.worldmap(
+        "Where its lines go", 10, 13, 8, 9,
+        "The routes of the lines that call at the station, and the station itself as a circle: the larger, "
+        "the more is waiting there; the colour is its worst rating. Red routes lost money last year. "
+        "Point at the dot on a route for the line.",
+        [with_before(routes_layer(None, "", reach), calling),
+         with_before(legs_layer(None, "", reach), calling),
+         stations_layer(None, one, "")],
+        map_fields(), fit=True)
+    d.bars("Days since the last pickup", 18, 13, 6, 9,
+           now("days_since_pickup") + '  |> sort(columns: ["_value"], desc: true)\n'
+           + f'  |> map(fn: (r) => ({{cargo: r.cargo, {quoted("Days since pickup")}: r._value}}))\n',
+           "How long ago a vehicle last loaded each cargo. The longer, the lower the rating.",
+           "cargo", minimum=0,
+           thresholds=[{"color": BLUE, "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}])
+    return d
+
+
+# =============================================================================
+# Changes: the newest savegame against an earlier one
+# =============================================================================
+
+#: The savegame to compare the newest one with, after ``NEWEST_TIME``: the last
+#: one that is at least the chosen number of game years older, or the oldest
+#: there is. It is looked for by the game's date, as the game stands still
+#: while it is paused, and further back than the dashboard's time range.
+EARLIER = (
+    'saves = from(bucket: "openttd")\n'
+    "  |> range(start: -90d)\n"
+    '  |> filter(fn: (r) => r._measurement == "openttd_savegame" and r._field == "game_date" and r.game == "${game}")\n'
+    "  |> filter(fn: (r) => r._time <= newest)\n\n"
+    "today = (saves |> last() |> findRecord(fn: (key) => true, idx: 0))._value\n"
+    "earlier = (saves\n"
+    "  |> filter(fn: (r) => r._value <= today - ${ago} * 365)\n"
+    "  |> last()\n"
+    "  |> findRecord(fn: (key) => true, idx: 0))._time\n"
+    "oldest = (saves |> first() |> findRecord(fn: (key) => true, idx: 0))._time\n"
+    "before = if exists earlier then earlier else if exists oldest then oldest else time(v: 0)\n\n"
+)
+
+
+def moment(name):
+    """Where :func:`source` reads from to get one savegame: the one at the Flux time ``name``."""
+    return ('from(bucket: "openttd")\n'
+            f"  |> range(start: {name}, stop: time(v: uint(v: {name}) + uint(v: 1000000000)))\n")
+
+
+def compared(measurement, fields, keys, extra="", company=True):
+    """Flux that sets the newest savegame against the earlier one: a row per
+    ``keys`` with every field twice, as ``<field>_now`` and ``<field>_then``,
+    and ``is_now`` and ``was`` saying in which of the two the row exists."""
+    def at(name):
+        return (source(measurement, fields, extra, company, convert=False, rng=moment(name)) + ONE_TABLE
+                ).rstrip("\n").replace("\n", "\n    ")
+
+    identity = {"is_now": "false", "was": "false"}
+    step = {"is_now": "accumulator.is_now or r._time == newest", "was": "accumulator.was or r._time == before"}
+    for field in fields:
+        identity.update({f"{field}_now": 0, f"{field}_then": 0})
+        step[f"{field}_now"] = f"if r._time == newest and exists r.{field} then r.{field} else accumulator.{field}_now"
+        step[f"{field}_then"] = f"if r._time == before and exists r.{field} then r.{field} else accumulator.{field}_then"
+    return (NEWEST_TIME + EARLIER + f"union(tables: [\n    {at('before')},\n    {at('newest')},\n])\n"
+            + folded(keys, identity, step))
+
+
+def changes():
+    d = Dashboard(
+        "openttd-changes", "OpenTTD Changes",
+        "What changed: the newest savegame against one from a number of game years ago. Which lines earn "
+        "less than they did, where ratings fell and piles grew, which industries produce more or less or "
+        "are gone, and which towns grew. If the history does not reach that far back, the oldest savegame "
+        "there is stands in. Needs the savegame reader (OTTD_SAVE_DIR).", ["ago"])
+    line_keys = ["company_name", "vehicle_type", "line", "cargo"]
+    lines_ = (compared(LINE, ["profit_last_year", "vehicles"], line_keys)
+              + f"  |> map(fn: (r) => ({{r with\n"
+                f"      profit_now: r.profit_last_year_now * {RATE},\n"
+                f"      profit_then: r.profit_last_year_then * {RATE},\n"
+                f"      change: (r.profit_last_year_now - r.profit_last_year_then) * {RATE},\n"
+                f"      cargo: {cargo_of()},\n"
+                "  }))\n")
+    both = "  |> filter(fn: (r) => r.is_now and r.was)\n"
+    piles = (compared(STATION_CARGO, ["waiting", "rating"], ["company_name", "station", "cargo"]) + both
+             + "  |> map(fn: (r) => ({r with\n"
+               f'      place: r.station + " · " + {cargo_of()},\n'
+               "      rating: r.rating_now - r.rating_then,\n"
+               "      waiting: r.waiting_now - r.waiting_then,\n"
+               "  }))\n")
+    industries = (compared(IND, ["produced_year"], ["industry", "industry_id", "industry_type", "cargo"],
+                           company=False)
+                  + localize(IND)
+                  + "  |> map(fn: (r) => ({r with\n"
+                    "      change: if r.produced_year_then > 0 then float(v: r.produced_year_now"
+                    " - r.produced_year_then) / float(v: r.produced_year_then) else 0.0,\n"
+                    f"      what: if not r.is_now then {quoted('Gone')} else if not r.was then {quoted('New')}"
+                    ' else "",\n'
+                    "  }))\n")
+    towns = (compared("openttd_town", ["population"], ["town", "town_id"], company=False) + both
+             + "  |> map(fn: (r) => ({r with change: r.population_now - r.population_then}))\n")
+    top = '  |> sort(columns: ["{}"], desc: {})\n  |> limit(n: 12)\n'
+
+    def counts(field):
+        """How the number of something in the savegame changed."""
+        return (compared(SAVE, [field], ["game"], company=False)
+                + f"  |> map(fn: (r) => ({{_value: r.{field}_now - r.{field}_then}}))\n")
+
+    d.stat("Compared over", 0,
+           NEWEST_TIME + EARLIER + "saves\n  |> filter(fn: (r) => r._time == before)\n"
+           "  |> map(fn: (r) => ({_value: float(v: today - r._value) / 365.25}))\n",
+           "Game time between the two savegames that are compared. It is at least what Compare with "
+           "says, unless the history is shorter than that.", unit="suffix: yr", decimals=1,
+           no_value="No snapshot")
+    d.stat("Line profit", 3, lines_ + '  |> sum(column: "change")\n',
+           "How the profit of all lines in the last finished year changed between the two savegames.",
+           unit=MONEY, thresholds=SIGN_STEPS, no_value=NO_MONEY)
+    d.stat("Turned to loss", 6,
+           lines_ + both + "  |> filter(fn: (r) => r.profit_then >= 0 and r.profit_now < 0)\n"
+                           '  |> count(column: "change")\n',
+           "Lines that made a profit then and make a loss now.", no_value="0",
+           thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
+    d.stat("Vehicles", 9, counts("vehicles"), "How the number of vehicles changed.", no_value="0")
+    d.stat("Ratings that fell", 12,
+           piles + '  |> filter(fn: (r) => r.rating <= -10)\n  |> count(column: "rating")\n',
+           "Station cargoes rated at least 10 points lower than then.", no_value="0",
+           thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
+    d.stat("Industries gone", 15,
+           industries + '  |> filter(fn: (r) => not r.is_now)\n  |> group(columns: ["industry_id"])\n'
+                        '  |> limit(n: 1)\n  |> group()\n  |> count(column: "industry")\n',
+           "Industries that produced something then and nothing in the last twelve months now: they "
+           "closed, or stand idle.", no_value="0",
+           thresholds=[{"color": "text", "value": None}, {"color": AMBER, "value": 1}])
+    d.stat("Population", 18,
+           towns + folded([], {"new": 0, "old": 0}, {"new": "accumulator.new + r.population_now",
+                                                      "old": "accumulator.old + r.population_then"})
+           + "  |> map(fn: (r) => ({_value: if r.old > 0 then float(v: r.new - r.old) / float(v: r.old) else 0.0}))\n",
+           "How the population of all towns together changed.", unit="percentunit", decimals=1)
+    d.snapshot_age()
+
+    def bar(title, x, y, h, rows, label, column, name, desc, unit, help, **options):
+        return d.bars(title, x, y, 6, h,
+                      rows + top.format(column, desc)
+                      + f"  |> map(fn: (r) => ({{{label}: r.{label}, {quoted(name)}: r.{column}}}))\n",
+                      help, label, unit=unit, **options)
+
+    judged = lines_ + both
+    bar("Largest profit drops", 0, 3, 10, judged + "  |> filter(fn: (r) => r.change < 0)\n", "line", "change",
+        "Change", "false", MONEY,
+        "The 12 lines whose profit of the last finished year fell the most between the two savegames.",
+        thresholds=PROFIT_BAR_STEPS)
+    bar("Largest profit gains", 6, 3, 10, judged + "  |> filter(fn: (r) => r.change > 0)\n", "line", "change",
+        "Change", "true", MONEY,
+        "The 12 lines whose profit of the last finished year rose the most between the two savegames.",
+        thresholds=PROFIT_BAR_STEPS)
+    d.table(
+        "Lines then and now", 12, 3, 12, 10,
+        lines_ + "  |> map(fn: (r) => ({r with\n"
+                 f"      what: if not r.is_now then {quoted('Gone')} else if not r.was then {quoted('New')}"
+                 ' else "",\n'
+                 "  }))\n"
+                 '  |> sort(columns: ["change"])\n',
+        "Every line in either savegame, the one that lost the most profit first. A line that was renamed "
+        "shows as one that is gone and one that is new.",
+        [("line", "Line", None, link("openttd-line", "oneline")),
+         ("cargo", "Cargo", None, width(95)), ("vehicles_then", "Veh. then", "none", width(105)),
+         ("vehicles_now", "Veh. now", "none", width(95)),
+         ("profit_then", "Profit then", MONEY, COLOR_TEXT + width(115)),
+         ("profit_now", "Profit now", MONEY, COLOR_TEXT + width(115)),
+         ("change", "Change", MONEY, COLOR_TEXT + width(115)), ("what", "Status", None, width(85)),
+         ("company_name", "Company", None, None)])
+
+    bar("Ratings that fell most", 0, 13, 9, piles + "  |> filter(fn: (r) => r.rating < 0)\n", "place", "rating",
+        "Rating change", "false", "none",
+        "The 12 station cargoes whose rating fell the most, in percentage points.",
+        thresholds=[{"color": RED, "value": None}])
+    bar("Piles that grew most", 6, 13, 9, piles + "  |> filter(fn: (r) => r.waiting > 0)\n", "place", "waiting",
+        "More waiting", "true", "short",
+        "The 12 station cargoes of which the most more waits now than then.", minimum=0)
+    d.table(
+        "Industries that changed", 12, 13, 8, 9,
+        industries + "  |> filter(fn: (r) => r.what != \"\" or r.change >= 0.25 or r.change <= -0.25)\n"
+                     '  |> sort(columns: ["change"])\n',
+        "Industries whose production over twelve months changed by a quarter or more, and those that "
+        "are gone (closed, or idle for a year) or new. The largest drop first.",
+        [("industry", "Industry", None, None), ("cargo", "Cargo", None, width(85)),
+         ("produced_year_then", "Then", "short", width(75)), ("produced_year_now", "Now", "short", width(65)),
+         ("change", "Change", "percentunit", COLOR_TEXT + width(85) + [{"id": "decimals", "value": 0}]),
+         ("what", "Status", None, width(85))])
+    d.table(
+        "Towns", 20, 13, 4, 9,
+        towns + '  |> sort(columns: ["change"], desc: true)\n',
+        "Every town with its population now and how it changed, the one that grew the most first.",
+        [("town", "Town", None, link("openttd-opportunities", "town") + width(110)),
+         ("population_now", "Population", "short", width(95)),
+         ("change", "Change", "short", COLOR_TEXT + width(80))])
+    return d
+
+
+# =============================================================================
+# Growth: towns and industries over time
+# =============================================================================
+
+def over_range(measurement, field, extra=""):
+    """Flux, after ``SNAPSHOT``, with a row for everything the newest snapshot
+    has: the ``first`` and the ``last`` value of ``field`` within the time
+    range and the ``change`` between them."""
+    return (source(measurement, [field], extra, company=False, convert=False)
+            + "  |> reduce(\n"
+              "      identity: {first: 0, last: 0, seen: 0, at: time(v: 0)},\n"
+              "      fn: (r, accumulator) => ({\n"
+              "          first: if accumulator.seen == 0 then r._value else accumulator.first,\n"
+              "          last: r._value,\n"
+              "          seen: accumulator.seen + 1,\n"
+              "          at: r._time,\n"
+              "      }),\n  )\n  |> group()\n"
+              "  |> filter(fn: (r) => r.at == snapshot)\n"
+              "  |> map(fn: (r) => ({r with change: r.last - r.first}))\n")
+
+
+def growth():
+    d = Dashboard(
+        "openttd-growth", "OpenTTD Towns and Industries",
+        "How the towns and industries of the map develop over the selected time range: which towns grow, "
+        "what the industries produce and how that changes. Changes are counted from the first savegame "
+        "in the time range to the newest. Needs the savegame reader (OTTD_SAVE_DIR).",
+        ["nocompany", "icargo", "itype", "town"])
+    named_like = ' and r.town =~ /(?i)${town:regex}/'
+    made_by = ICARGO + ITYPE + ' and r.industry =~ /(?i)${town:regex}/'
+    people = SNAPSHOT + over_range("openttd_town", "population", named_like)
+    made = SNAPSHOT + over_range(IND, "produced_year", made_by) + localize(IND)
+    totals = {"first": "accumulator.first + r.first", "last": "accumulator.last + r.last"}
+    grown = (folded([], {"first": 0, "last": 0}, totals)
+             + "  |> map(fn: (r) => ({_value: if r.first > 0 then float(v: r.last - r.first) / float(v: r.first)"
+               " else 0.0}))\n")
+    top = '  |> sort(columns: ["{}"], desc: {})\n  |> limit(n: {})\n'
+    place = 'place: r.industry + " · " + r.cargo'
+
+    def largest(measurement, field, extra, column, company=False):
+        """Flux for the history of the six that are the largest now."""
+        rows = source(measurement, [field], extra, company=company, convert=False)
+        return (SNAPSHOT + "largest = " + rows.replace("\n", "\n  ").rstrip()
+                + "\n    |> filter(fn: (r) => r._time == snapshot)\n    |> group()\n"
+                  '    |> sort(columns: ["_value"], desc: true)\n    |> limit(n: 6)\n'
+                  f'    |> findColumn(fn: (key) => true, column: "{column}")\n\n'
+                + rows + f"  |> filter(fn: (r) => contains(value: r.{column}, set: largest))\n" + WINDOW)
+
+    d.stat("Population", 0, people + '  |> sum(column: "last")\n',
+           "People living in the selected towns.", unit="short", no_value="0")
+    d.stat("Population growth", 3, people + grown,
+           "How the population of the selected towns changed over the time range.",
+           unit="percentunit", decimals=1, thresholds=SIGN_STEPS)
+    d.stat("Towns growing", 6,
+           people + "  |> reduce(\n      identity: {growing: 0, total: 0},\n"
+                    "      fn: (r, accumulator) => ({\n"
+                    "          growing: if r.change > 0 then accumulator.growing + 1 else accumulator.growing,\n"
+                    "          total: accumulator.total + 1,\n      }),\n  )\n"
+           f"  |> map(fn: (r) => ({{text: string(v: r.growing) + {quoted(' of ')} + string(v: r.total)}}))\n",
+           "Selected towns with more people now than at the start of the time range, of all selected towns.",
+           text_field="text")
+    d.stat("Fastest growing", 9, people + top.format("change", "true", 1) + '  |> keep(columns: ["town"])\n',
+           "The selected town that gained the most people over the time range.", text_field="town")
+    d.stat("Produced per year", 12, made + '  |> sum(column: "last")\n',
+           "What the selected industries produced in the last twelve months.", unit="short", no_value="0")
+    d.stat("Production change", 15, made + grown,
+           "How the yearly production of the selected industries changed over the time range.",
+           unit="percentunit", decimals=1, thresholds=SIGN_STEPS)
+    d.stat("Industries producing", 18,
+           made + '  |> group(columns: ["industry_id"])\n  |> limit(n: 1)\n  |> group()\n'
+                  '  |> count(column: "industry")\n',
+           "Selected industries that produced something in the last twelve months.", no_value="0")
+    d.snapshot_age()
+
+    d.timeseries(
+        "Population of the six largest towns", 0, 3, 8, 10,
+        largest("openttd_town", "population", named_like, "town")
+        + '  |> group(columns: ["_time", "town"])\n  |> max()\n' + wide("town"),
+        "People in the six largest of the selected towns at each snapshot. A town grows faster when "
+        "more of its stations are served, and a city twice as fast as a town.", unit="short")
+    d.bars("Towns that grew most", 8, 3, 7, 10,
+           people + top.format("change", "true", 12)
+           + f'  |> map(fn: (r) => ({{town: r.town, {quoted("New inhabitants")}: r.change}}))\n',
+           "The 12 selected towns that gained the most people over the time range.",
+           "town", unit="short", thresholds=PROFIT_BAR_STEPS)
+    d.table(
+        "Towns", 15, 3, 9, 10,
+        people + "  |> map(fn: (r) => ({r with growth: if r.first > 0 then float(v: r.change) / float(v: r.first)"
+                 " else 0.0}))\n"
+                 '  |> sort(columns: ["last"], desc: true)\n',
+        "Every selected town, largest first, with the people it gained or lost over the time range.",
+        [("town", "Town", None, link("openttd-opportunities", "town")),
+         ("last", "Population", "short", width(100)), ("change", "Change", "short", COLOR_TEXT + width(90)),
+         ("growth", "Growth", "percentunit", COLOR_TEXT + width(85) + [{"id": "decimals", "value": 1}])])
+
+    d.timeseries(
+        "Production by cargo", 0, 13, 8, 9,
+        source(IND, ["produced_year"], made_by, company=False, convert=False) + WINDOW
+        + '  |> group(columns: ["_time", "cargo"])\n  |> sum()\n' + wide("cargo"),
+        "What the selected industries produced in the twelve months before each snapshot, stacked by cargo.",
+        unit="short", stacked=True, minimum=0)
+    d.bars("Largest changes in production", 8, 13, 7, 9,
+           SNAPSHOT
+           + let("changed", over_range(IND, "produced_year", made_by) + localize(IND)
+                 + "  |> filter(fn: (r) => r.change != 0)\n"
+                   "  |> map(fn: (r) => ({" + place + ", change: r.change}))\n")
+           + "union(tables: [\n"
+             '    changed |> sort(columns: ["change"]) |> limit(n: 6),\n'
+             '    changed |> sort(columns: ["change"], desc: true) |> limit(n: 6),\n'
+             "])\n"
+             # With fewer than twelve that changed, some are in both halves.
+             '  |> group(columns: ["place"])\n  |> limit(n: 1)\n  |> group()\n'
+             '  |> sort(columns: ["change"])\n'
+           + f'  |> map(fn: (r) => ({{place: r.place, {quoted("Change per year")}: r.change}}))\n',
+           "The selected industries whose yearly production changed the most over the time range, the six "
+           "largest drops and the six largest gains.", "place", unit="short", thresholds=PROFIT_BAR_STEPS)
+    d.table(
+        "Industries", 15, 13, 9, 9,
+        made + "  |> map(fn: (r) => ({r with growth: if r.first > 0 then float(v: r.change) / float(v: r.first)"
+               " else 0.0}))\n"
+               '  |> sort(columns: ["last"], desc: true)\n',
+        "Every selected industry that produced something in the last twelve months, largest first, with "
+        "how its yearly production changed over the time range.",
+        [("industry", "Industry", None, None), ("cargo", "Cargo", None, width(100)),
+         ("last", "Produced / year", "short", width(140)), ("change", "Change", "short", COLOR_TEXT + width(90)),
+         ("growth", "Growth", "percentunit", COLOR_TEXT + width(85) + [{"id": "decimals", "value": 0}])])
+    return d
+
+
+# =============================================================================
+# Subsidies: what the game offers to pay more for
+# =============================================================================
+
+OFFERED, AWARDED = ' and r.state == "offered"', ' and r.state == "awarded"'
+#: The number the queries give the state of a subsidy, its name and colour.
+SUBSIDY_STATES = (("Offered", BLUE), ("Awarded", GREEN))
+
+
+def subsidy_offers():
+    """Flux for the subsidies on offer in the newest snapshot, a row each, with
+    the number of stations in the town at either end.
+
+    An offer without a station at an end must stay, and so must all of them
+    when there is no station at all: the ends that do have stations are added
+    to the offers as rows of their own, and each offer folded with its ends."""
+    end = ("offers |> map(fn: (r) => ({{cargo: r.cargo, origin: r.origin, destination: r.destination, "
+           'town: r.{0}_town, end: "{0}"}}))')
+    found = 'if exists r.end and r.end == "{0}" then r.stations else accumulator.at_{0}'
+    return (
+        NEWEST_TIME
+        + let("offers", newest(SUBSIDY, ["months_left", "distance"], OFFERED, company=False))
+        + let("stations", newest("openttd_station", ["waiting"])
+              + '  |> group(columns: ["town"])\n  |> count(column: "waiting")\n  |> group()\n'
+                '  |> rename(columns: {waiting: "stations"})\n')
+        + let("ends", f"union(tables: [\n    {end.format('origin')},\n    {end.format('destination')},\n])\n")
+        + 'union(tables: [offers, join(tables: {end: ends, at: stations}, on: ["town"])])\n'
+        + folded(["cargo", "origin", "destination"],
+                 {"months_left": 0, "distance": 0, "at_origin": 0, "at_destination": 0},
+                 {**whichever("months_left", "distance"),
+                  "at_origin": found.format("origin"), "at_destination": found.format("destination")})
+        + f"  |> map(fn: (r) => ({{r with cargo: {cargo_of()}}}))\n")
+
+
+def subsidy_places(at):
+    """The subsidies of the newest snapshot on the map, at the columns ``at``."""
+    return (NEWEST_TIME
+            + source(SUBSIDY, ["months_left", "distance"] + list(at), company=False, convert=False, rng=NEWEST)
+            + ONE_TABLE
+            + f"  |> filter(fn: (r) => {' and '.join(f'exists r.{column}' for column in at)})\n"
+            + "  |> map(fn: (r) => ({r with\n"
+              '      kind: if r.state == "awarded" then 1.0 else 0.0,\n'
+              f"      cargo: {cargo_of()},\n"
+              "  }))\n")
+
+
+def subsidies():
+    d = Dashboard(
+        "openttd-subsidies", "OpenTTD Subsidies",
+        "The subsidies of the game: what is on offer and for how long, whether there are stations at both "
+        "ends already, and what has been awarded. A subsidy goes to the first company that carries the "
+        "cargo from the one place to the other, and its deliveries between the two then pay more for as "
+        "long as the subsidy runs. Needs the savegame reader (OTTD_SAVE_DIR), with a map (OTTD_MAP_DIR) "
+        "for the map and the distances.", ["mapversion"])
+    offers = subsidy_offers()
+    awards = (NEWEST_TIME + newest(SUBSIDY, ["months_left"], AWARDED)
+              + f"  |> map(fn: (r) => ({{r with cargo: {cargo_of()}}}))\n")
+    count = '  |> count(column: "months_left")\n'
+    plain = {"color": "text", "value": None}
+    to_place = link("openttd-opportunities", "town")
+    states = [{"type": "value", "options": {
+        str(value): {"text": L(text), "color": color, "index": value}
+        for value, (text, color) in enumerate(SUBSIDY_STATES)}}]
+
+    d.stat("Offered", 0, offers + count,
+           "Subsidies nobody has won yet. The first company to carry the cargo between the two places wins.",
+           no_value="0")
+    d.stat("Awarded", 3, awards + count, "Subsidies that have been won and still run.", no_value="0",
+           thresholds=[plain, {"color": OK, "value": 1}])
+    d.stat("Lapsing soon", 6, offers + "  |> filter(fn: (r) => r.months_left <= 2)\n" + count,
+           "Offers that are withdrawn within two months if nobody wins them.", no_value="0",
+           thresholds=[plain, {"color": AMBER, "value": 1}])
+    d.stat("Shortest offer", 9,
+           offers + '  |> filter(fn: (r) => r.distance > 0)\n  |> min(column: "distance")\n'
+                    "  |> map(fn: (r) => ({_value: r.distance}))\n",
+           "Tiles between the two places of the offer that is the shortest way, east-west plus north-south.",
+           unit="suffix: tiles", no_value="–")
+    d.stat("Both ends served", 12,
+           offers + "  |> filter(fn: (r) => r.at_origin > 0 and r.at_destination > 0)\n" + count,
+           "Offers between two places that both have a station in their town already: a line between "
+           "those stations may be all it takes.", no_value="0", thresholds=[plain, {"color": OK, "value": 1}])
+    d.stat("Awards end in", 15,
+           awards + '  |> min(column: "months_left")\n  |> map(fn: (r) => ({_value: r.months_left}))\n',
+           "Months until the first of the awarded subsidies ends.", unit="suffix: mo", no_value="–")
+    d.stat("Pays", 18,
+           NEWEST_TIME + newest(SUBSIDY, ["multiplier"], company=False)
+           + '  |> max(column: "multiplier")\n  |> map(fn: (r) => ({_value: r.multiplier}))\n',
+           "How many times the usual payment a delivery under a subsidy earns. It is a setting of the game.",
+           unit="suffix:×", decimals=1, no_value="–")
+    d.snapshot_age()
+
+    d.table(
+        "Offers", 0, 3, 14, 10, offers + '  |> sort(columns: ["months_left"])\n',
+        "What is on offer, the one that lapses first at the top. Stations at origin and at destination count "
+        "the stations in the town at that end, or in the town an industry belongs to: with stations at "
+        "both ends the subsidy may only need a line between them. Click a place for what it produces.",
+        [("cargo", "Cargo", None, width(110)), ("origin", "From", None, to_place),
+         ("destination", "To", None, to_place), ("distance", "Distance", "none", width(115)),
+         ("months_left", "Months left", "none", width(130) + color_text(
+             [{"color": RED, "value": None}, {"color": AMBER, "value": 3}, {"color": "text", "value": 5}])),
+         ("at_origin", "Stations at origin", "none", width(165) + color_text([plain, {"color": OK, "value": 1}])),
+         ("at_destination", "Stations at destination", "none",
+          width(190) + color_text([plain, {"color": OK, "value": 1}]))])
+    d.worldmap(
+        "Subsidies on the map", 14, 3, 10, 10,
+        "A line from where each subsidy starts to where it ends: blue while it is on offer, green once "
+        "awarded. Circles are the stations: the larger, the more is waiting there; the colour is the "
+        "worst rating. Point at the dot in the middle of a line for the subsidy.",
+        [stations_layer(None, "", ""),
+         {"kind": "lines", "name": "Subsidy routes", "config": marker("circle", None, "Subsidy", 5, 5, 1, stroke=3),
+          "query": subsidy_places(LINE_ENDS) + shown([("Subsidy", "r.kind")], LINE_ENDS)},
+         {"kind": "markers", "name": "Subsidies", "config": marker("circle", None, "Subsidy", 6, 6, 1),
+          "query": subsidy_places(POINT)
+                   + shown([("Cargo", "r.cargo"), ("From", "r.origin"), ("To", "r.destination"),
+                            ("Subsidy", "r.kind"), ("Months left", "r.months_left"),
+                            ("Distance", "r.distance")])}],
+        map_fields() + [(L("Subsidy"), [
+            {"id": "mappings", "value": states}, {"id": "color", "value": {"mode": "thresholds"}},
+            {"id": "thresholds", "value": {"mode": "absolute", "steps": [
+                {"color": BLUE, "value": None}, {"color": GREEN, "value": 1}]}}])], fit=True)
+
+    d.table(
+        "Awarded subsidies", 0, 13, 9, 9, awards + '  |> sort(columns: ["months_left"])\n',
+        t("The subsidies that run, the one that ends first at the top, and the company that won each.",
+          "The subsidies that run, the one that ends first at the top."),
+        [("cargo", "Cargo", None, width(110)), ("origin", "From", None, to_place),
+         ("destination", "To", None, to_place), ("months_left", "Months left", "none", width(130)),
+         ("company_name", "Company", None, None)])
+    d.table(
+        "Stations at the ends of the offers", 9, 13, 9, 9,
+        NEWEST_TIME + let("offers", newest(SUBSIDY, ["months_left"], OFFERED, company=False))
+        + let("towns", ends_of("offers", "origin_town", "destination_town"))
+        + newest("openttd_station", ["waiting"])
+        + "  |> filter(fn: (r) => contains(value: r.town, set: towns))\n"
+          "  |> map(fn: (r) => ({r with facilities: facilityNames(v: r.facilities)}))\n"
+          '  |> sort(columns: ["town", "station"])\n',
+        "The stations in the towns the offers start or end in: the ones a new line could use. Click a "
+        "station for its details.",
+        [("town", "Town", None, to_place), ("station", "Station", None, link("openttd-station", "onestation")),
+         ("facilities", "Type", None, None), ("waiting", "Waiting", "short", width(85)),
+         ("company_name", "Company", None, None)])
+    d.timeseries(
+        "Offered and awarded", 18, 13, 6, 9,
+        source(SUBSIDY, ["months_left"], company=False) + WINDOW
+        + '  |> group(columns: ["_time", "state"])\n  |> count()\n'
+          f'  |> map(fn: (r) => ({{r with state: if r.state == "awarded" then {quoted("Awarded")}'
+          f' else {quoted("Offered")}}}))\n' + wide("state"),
+        "How many subsidies were on offer and how many ran at each snapshot.",
+        unit="none", decimals=0, minimum=0, colors=dict(SUBSIDY_STATES))
+    return d
+
+
+# =============================================================================
+# Vehicle models: what each model earns and how it ages
+# =============================================================================
+
+#: How far a model is through its life: the number the bridge writes, its name and colour.
+PHASES = (("New", BLUE), ("At its best", OK), ("Past its best", AMBER))
+RELIABILITY_STEPS = [{"color": RED, "value": None}, {"color": AMBER, "value": 50}, {"color": OK, "value": 70}]
+
+
+def models():
+    d = Dashboard(
+        "openttd-models", "OpenTTD Vehicle Models",
+        "The vehicle models in use: what each earns per vehicle, how reliable its vehicles are and how "
+        "far the model is through its life. A vehicle is as reliable as its model is when it is "
+        "serviced, so the vehicles of a model past its best break down more every year. Needs the "
+        "savegame reader (OTTD_SAVE_DIR); models of a vehicle NewGRF are named when the bridge can read "
+        "the NewGRF (OTTD_NEWGRF_DIR).", ["type"])
+    rate = float(RATE)
+    rows = (NEWEST_TIME
+            + newest(ENGINE, ["vehicles", "profit_last_year", "profit_this_year", "capacity", "reliability",
+                              "age_days", "max_age_days", "model_reliability", "phase",
+                              "available"], TYPE)
+            + "  |> map(fn: (r) => ({r with\n"
+              f"      profit: float(v: r.profit_last_year) * {rate},\n"
+              f"      each: float(v: r.profit_last_year) * {rate} / float(v: r.vehicles),\n"
+              "      holds: float(v: r.capacity) / float(v: r.vehicles),\n"
+              "      age: float(v: r.age_days) / 365.25,\n"
+              "  }))\n")
+    count = '  |> count(column: "vehicles")\n'
+    plain = {"color": "text", "value": None}
+    top = '  |> sort(columns: ["{}"], desc: {})\n  |> limit(n: {})\n'
+    phases = [{"type": "value", "options": {
+        str(value): {"text": L(text), "color": color, "index": value}
+        for value, (text, color) in enumerate(PHASES)}}]
+    sold = [{"type": "value", "options": {"1": {"text": L("Yes"), "index": 0},
+                                          "0": {"text": L("No"), "color": RED, "index": 1}}}]
+    as_text = {"id": "custom.cellOptions", "value": {"type": "color-text"}}
+
+    d.stat("Models in use", 0, rows + count, "Different vehicle models that have at least one vehicle.",
+           no_value="0")
+    d.stat("Vehicles", 3, rows + '  |> sum(column: "vehicles")\n', "Vehicles of these models.", no_value="0")
+    d.stat("Best earner", 6, rows + top.format("each", "true", 1) + '  |> keep(columns: ["model"])\n',
+           "The model whose vehicles earned the most each in the last finished game year.", text_field="model")
+    d.stat("Worst earner", 9, rows + top.format("each", "false", 1) + '  |> keep(columns: ["model"])\n',
+           "The model whose vehicles earned the least each in the last finished game year.", text_field="model")
+    d.stat("Past their best", 12, rows + "  |> filter(fn: (r) => r.phase == 2)\n" + count,
+           "Models whose reliability falls from year to year. Their vehicles come out of every service "
+           "less reliable than before.", no_value="0", thresholds=[plain, {"color": AMBER, "value": 1}])
+    d.stat("No longer sold", 15, rows + "  |> filter(fn: (r) => r.available == 0)\n" + count,
+           "Models in use that cannot be bought any more: their vehicles cannot be replaced like for like.",
+           no_value="0", thresholds=[plain, {"color": RED, "value": 1}])
+    d.stat("Least reliable", 18,
+           rows + top.format("reliability", "false", 1) + '  |> keep(columns: ["model"])\n',
+           "The model whose vehicles had the lowest reliability on average when the game was saved.",
+           text_field="model")
+    d.snapshot_age()
+
+    d.bars("Profit per vehicle", 0, 3, 8, 10,
+           rows + top.format("each", "true", 15)
+           + f'  |> map(fn: (r) => ({{model: r.model, {quoted("Per vehicle")}: r.each}}))\n',
+           "Last year's profit of each model divided by the number of its vehicles, for the 15 models that "
+           "earn the most. Vehicles bought during the year pull a model down.",
+           "model", unit=MONEY, thresholds=PROFIT_BAR_STEPS)
+    d.table(
+        "Models", 8, 3, 16, 10, rows + '  |> sort(columns: ["each"])\n',
+        "Every model in use, the one that earns the least per vehicle first. Capacity and Age are the "
+        "average of its vehicles, Reliability what they had when the game was saved and Bought now what a "
+        "new or freshly serviced vehicle of the model gets. A model is new while its reliability still "
+        "rises, then at its best for some years, and past its best once it falls.",
+        [("model", "Model", None, None), ("vehicles", "Veh.", "none", width(65)),
+         ("profit", "Profit last year", MONEY, COLOR_TEXT + width(125)),
+         ("each", "Per vehicle", MONEY, COLOR_TEXT + width(110)),
+         ("holds", "Capacity", "none", width(95) + [{"id": "decimals", "value": 0}]),
+         ("age", "Age (years)", "none", width(110) + [{"id": "decimals", "value": 1}]),
+         ("reliability", "Reliability", "percent", gauge(RELIABILITY_STEPS) + width(140)),
+         ("model_reliability", "Bought now", "percent", width(120)),
+         ("phase", "Model is", None, width(115) + [{"id": "mappings", "value": phases}, as_text]),
+         ("available", "On sale", None, width(95) + [{"id": "mappings", "value": sold}, as_text]),
+         ("company_name", "Company", None, width(130))])
+
+    d.timeseries(
+        "Vehicles by model", 0, 13, 8, 9,
+        source(ENGINE, ["vehicles"], TYPE) + WINDOW
+        + '  |> group(columns: ["_time", "model"])\n  |> sum()\n' + wide("model"),
+        "How many vehicles of each model there were at each snapshot, stacked: how the fleet shifts from "
+        "one model to another.", unit="none", stacked=True, minimum=0, decimals=0)
+    d.bars("Least reliable models", 8, 13, 6, 9,
+           rows + top.format("reliability", "false", 12)
+           + f'  |> map(fn: (r) => ({{model: r.model, {quoted("Reliability")}: r.reliability}}))\n',
+           "The 12 models whose vehicles were the least reliable on average when the game was saved. "
+           "Below 50 % a vehicle breaks down often.",
+           "model", unit="percent", minimum=0, maximum=100, thresholds=RELIABILITY_STEPS)
+    d.table(
+        "Vehicles to replace", 14, 13, 10, 9,
+        NEWEST_TIME
+        + let("old", newest(ENGINE, ["phase", "available"], TYPE)
+              + "  |> filter(fn: (r) => r.phase == 2 or r.available == 0)\n")
+        + let("unsold", 'old\n  |> filter(fn: (r) => r.available == 0)\n'
+                        '  |> findColumn(fn: (key) => true, column: "model")\n')
+        + let("ageing", 'old\n  |> findColumn(fn: (key) => true, column: "model")\n')
+        + newest(VEH, ["model", "age_days", "max_age_days", "reliability", "profit_last_year"], TYPE)
+        + "  |> filter(fn: (r) => r.age_days >= r.max_age_days"
+          " or (exists r.model and contains(value: r.model, set: ageing)))\n"
+          "  |> map(fn: (r) => ({r with\n"
+          "      left: float(v: r.max_age_days - r.age_days) / 365.25,\n"
+          f"      profit: float(v: r.profit_last_year) * {rate},\n"
+          f"      why: if r.age_days >= r.max_age_days then {quoted('Worn out')}"
+          f" else if contains(value: r.model, set: unsold) then {quoted('Model not sold')}"
+          f" else {quoted('Model past its best')},\n"
+          "  }))\n"
+          '  |> sort(columns: ["left"])\n',
+        "Vehicles past the age their model is built for, and vehicles of a model that is past its best "
+        "or no longer sold, the one with the least life left first. Click a vehicle to find it in the fleet.",
+        [("vehicle", "Vehicle", None, link("openttd-fleet", "vehicle")), ("model", "Model", None, None),
+         ("why", "Reason", None, width(130)),
+         ("left", "Years left", "none", width(90) + [{"id": "decimals", "value": 1}] + color_text(
+             [{"color": RED, "value": None}, {"color": AMBER, "value": 0}, {"color": "text", "value": 2}])),
+         ("reliability", "Reliability", "percent", width(110)),
+         ("profit", "Profit last year", MONEY, COLOR_TEXT + width(130))])
+    return d
+
+
+# =============================================================================
+# Infrastructure: what has been built and what it costs to keep
+# =============================================================================
+
+def infrastructure():
+    d = Dashboard(
+        "openttd-infrastructure", "OpenTTD Infrastructure",
+        t("What the companies have built: rail by type, roads, signals, canals, station tiles and airports, ",
+          "What the company has built: rail by type, roads, signals, canals, station tiles and airports, ")
+        + "counted the way the game's infrastructure window counts them, and how that grew over the selected "
+          "time range. The monthly upkeep is what the game charges for it; it stays at zero while the "
+          "game's infrastructure maintenance setting is off. Needs the savegame reader (OTTD_SAVE_DIR).")
+    track = ' and (r.kind == "rail" or r.kind == "road" or r.kind == "tram")'
+
+    def now(extra):
+        return latest(INFRA, ["pieces"], extra) + "  |> sum()\n"
+
+    def history(extra):
+        return (source(INFRA, ["pieces"], extra) + WINDOW
+                + '  |> group(columns: ["_time", "type"])\n  |> sum()\n'
+                  "  |> map(fn: (r) => ({r with type: builtName(v: r.type)}))\n" + wide("type"))
+
+    # A row for everything built now: its pieces at the start of the time range
+    # and now, and what it costs a month.
+    rows = (SNAPSHOT + source(INFRA, ["pieces", "monthly_cost"], convert=False)
+            + '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
+              "  |> reduce(\n"
+              "      identity: {first: 0, pieces: 0, cost: 0, seen: 0, at: time(v: 0)},\n"
+              "      fn: (r, accumulator) => ({\n"
+              "          first: if accumulator.seen == 0 then r.pieces else accumulator.first,\n"
+              "          pieces: r.pieces,\n"
+              "          cost: if exists r.monthly_cost then r.monthly_cost else 0,\n"
+              "          seen: accumulator.seen + 1,\n"
+              "          at: r._time,\n"
+              "      }),\n  )\n  |> group()\n"
+              "  |> filter(fn: (r) => r.at == snapshot)\n"
+              "  |> map(fn: (r) => ({r with\n"
+              "      change: r.pieces - r.first,\n"
+              f"      cost: float(v: r.cost) * {float(RATE)},\n"
+              "      what: builtName(v: r.type),\n"
+              "      kind: builtName(v: r.kind),\n"
+              "  }))\n")
+
+    d.stat("Rail", 0, now(' and r.kind == "rail"'),
+           "Pieces of rail of all types. A tile holds one or two pieces of plain track; points, crossings, "
+           "bridges and tunnels count for more, as in the game.", unit="short", no_value="0")
+    d.stat("Electrified", 3,
+           latest(INFRA, ["pieces"], ' and r.kind == "rail"')
+           + folded([], {"wired": 0, "every": 0},
+                    {"wired": 'accumulator.wired + (if r.type == "Railway" then 0 else r._value)',
+                     "every": "accumulator.every + r._value"})
+           + "  |> map(fn: (r) => ({_value: if r.every > 0 then float(v: r.wired) / float(v: r.every) else 0.0}))\n",
+           "Share of the rail that is not plain railway: electrified railway, monorail and maglev.",
+           unit="percentunit", decimals=0)
+    d.stat("Roads", 6, now(' and (r.kind == "road" or r.kind == "tram")'),
+           t("Pieces of road and tram track the companies own. The roads of the towns belong to nobody.",
+             "Pieces of road and tram track the company owns. The roads of the towns are not its own."),
+           unit="short", no_value="0")
+    d.stat("Signals", 9, now(' and r.kind == "signals"'), "Signals on the rail.", unit="short", no_value="0")
+    d.stat("Station tiles", 12, now(' and r.kind == "stations"'),
+           "Tiles of train stations, road stops, docks and waypoints. Airports are counted apart.",
+           unit="short", no_value="0")
+    d.stat("Airports", 15, now(' and r.kind == "airports"'), "Airports and heliports.", no_value="0")
+    d.stat("Monthly upkeep", 18, latest(INFRA, ["monthly_cost"]) + "  |> sum()\n",
+           "What the game charges a month for all of it. Zero while the game's infrastructure maintenance "
+           "setting is off; rail and road types of a NewGRF are left out, as their price is not known.",
+           unit=MONEY, no_value=NO_MONEY)
+    d.snapshot_age()
+
+    d.timeseries("Track by type", 0, 3, 8, 10, history(track),
+                 "Pieces of rail, road and tram track at each snapshot, stacked by type.",
+                 unit="short", stacked=True, minimum=0)
+    d.timeseries("Signals, station tiles and canals", 8, 3, 8, 10,
+                 history(' and (r.kind == "signals" or r.kind == "stations" or r.kind == "canals")'),
+                 "What else stands on the map at each snapshot. Canals count the tiles of canals, locks "
+                 "and ship depots.", unit="short", minimum=0)
+    d.table(
+        "Built now", 16, 3, 8, 10, rows + '  |> sort(columns: ["pieces"], desc: true)\n',
+        "Everything in the infrastructure window, the largest first: how much there is, how much of it "
+        "was added within the time range and what it costs a month.",
+        [("what", "What", None, None), ("pieces", "Pieces", "short", width(80)),
+         ("change", "Added", "short", width(80) + color_text(
+             [{"color": RED, "value": None}, {"color": "text", "value": 0}, {"color": OK, "value": 1}])),
+         ("cost", "Monthly upkeep", MONEY, width(150)), ("company_name", "Company", None, None)])
+
+    d.bars("Added in the time range", 0, 13, 9, 9,
+           rows + '  |> filter(fn: (r) => r.change != 0)\n  |> sort(columns: ["change"], desc: true)\n'
+           + f'  |> map(fn: (r) => ({{what: r.what, {quoted("Added")}: r.change}}))\n',
+           "How much more of each there is now than at the start of the time range. Less than before "
+           "shows as a bar to the left: something was removed.",
+           "what", unit="short", thresholds=PROFIT_BAR_STEPS)
+    d.timeseries(
+        "Rail per train", 9, 13, 9, 9,
+        let("rail", source(INFRA, ["pieces"], ' and r.kind == "rail"') + WINDOW
+            + '  |> group(columns: ["_time"])\n  |> sum()\n  |> group()\n'
+              "  |> map(fn: (r) => ({_time: r._time, pieces: r._value}))\n")
+        + let("trains", source(LINE, ["vehicles"], ' and r.vehicle_type == "train"') + WINDOW
+              + '  |> group(columns: ["_time"])\n  |> sum()\n  |> group()\n'
+                "  |> map(fn: (r) => ({_time: r._time, trains: r._value}))\n")
+        + 'join(tables: {rail: rail, trains: trains}, on: ["_time"])\n'
+          "  |> filter(fn: (r) => r.trains > 0)\n"
+          f'  |> map(fn: (r) => ({{_time: r._time, {quoted("Rail per train")}:'
+          " float(v: r.pieces) / float(v: r.trains)}))\n"
+          '  |> sort(columns: ["_time"])\n',
+        "Pieces of rail for every train at each snapshot. It falls when trains are added to the rail "
+        "there is, and rises when rail is built that few trains use yet.",
+        unit="short", minimum=0, colors={"Rail per train": BLUE}, legend=False)
+    d.timeseries(
+        "Monthly upkeep by kind", 18, 13, 6, 9,
+        source(INFRA, ["monthly_cost"]) + WINDOW
+        + '  |> group(columns: ["_time", "kind"])\n  |> sum()\n'
+          "  |> map(fn: (r) => ({r with kind: builtName(v: r.kind)}))\n" + wide("kind"),
+        "What the game charges a month for each kind of infrastructure at each snapshot, stacked. "
+        "Flat at zero while the game's infrastructure maintenance setting is off.",
+        unit=MONEY, stacked=True, minimum=0)
+    return d
+
+
 DASHBOARDS = (overview, world_map, lines, stations, finances, fleet, opportunities, cargo, acceptance,
-              company, server)
+              company, server, capacity, line_detail, station_detail, changes, growth,
+              subsidies, models, infrastructure)
 
 
 def build_all(out: Path, single: bool, lang: str = "en") -> list[str]:

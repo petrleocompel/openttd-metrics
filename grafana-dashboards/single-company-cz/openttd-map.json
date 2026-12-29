@@ -30,11 +30,11 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "OpenTTD",
+      "title": "Dashboardy",
       "tags": [
         "openttd-single-company-cs"
       ],
-      "asDropdown": false,
+      "asDropdown": true,
       "includeVars": true,
       "keepTime": true,
       "targetBlank": false,
@@ -1281,7 +1281,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-lines-single-cs?var-line=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-line-single-cs?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }
@@ -1299,7 +1299,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-stations-single-cs?var-station=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single-cs?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }
@@ -1917,7 +1917,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-stations-single-cs?var-station=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single-cs?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }
@@ -2194,6 +2194,24 @@
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
                     "url": "/d/openttd-fleet-single-cs?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Linka"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-single-cs?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }

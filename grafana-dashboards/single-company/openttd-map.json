@@ -30,11 +30,11 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "OpenTTD",
+      "title": "Dashboards",
       "tags": [
         "openttd-single-company"
       ],
-      "asDropdown": false,
+      "asDropdown": true,
       "includeVars": true,
       "keepTime": true,
       "targetBlank": false,
@@ -1279,7 +1279,7 @@
                   {
                     "title": "Show details",
                     "targetBlank": false,
-                    "url": "/d/openttd-lines-single?var-line=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-line-single?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }
@@ -1297,7 +1297,7 @@
                   {
                     "title": "Show details",
                     "targetBlank": false,
-                    "url": "/d/openttd-stations-single?var-station=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }
@@ -1915,7 +1915,7 @@
                   {
                     "title": "Show details",
                     "targetBlank": false,
-                    "url": "/d/openttd-stations-single?var-station=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }
@@ -2192,6 +2192,24 @@
                     "title": "Show details",
                     "targetBlank": false,
                     "url": "/d/openttd-fleet-single?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Line"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-single?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
                   }
                 ]
               }

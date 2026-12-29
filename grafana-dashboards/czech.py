@@ -748,4 +748,532 @@ TEXT = {
     "low reliability or little life left.":
         "Vozidla, která podle volby Vozidla podle vyžadují pozornost nebo stojí za sledování: loňská "
         "ztráta, nízká spolehlivost nebo málo zbývající životnosti.",
+    # ---- Shared by the newer dashboards ------------------------------------------
+    "Dashboards": "Dashboardy",
+    "suffix: d": "suffix: d",
+    "suffix: mo": "suffix: měs.",
+    "suffix: tiles": "suffix: polí",
+    "suffix:×": "suffix:×",
+    "In use": "Využito",
+    "Capacity in use": "Využití kapacity",
+    "Lowest rating": "Nejnižší hodnocení",
+    "Stops": "Zastávky",
+    "Change": "Změna",
+    "Then": "Tehdy",
+    "Status": "Stav",
+    "Gone": "Zaniklo",
+    "New": "Nové",
+    "Yes": "Ano",
+    "No": "Ne",
+
+    # ---- Capacity ----------------------------------------------------------------
+    "OpenTTD Capacity": "OpenTTD Kapacita linek",
+    "Where a line needs more vehicles and where it has more than it fills. Every line is set against "
+    "what waits at its stops: the cargo it carries, how the stops are rated for it and how full its "
+    "vehicles were when the game was saved. Needs the savegame reader with a map (OTTD_SAVE_DIR and "
+    "OTTD_MAP_DIR), as the stops of a line come with its route.":
+        "Kde linka potřebuje víc vozidel a kde jich má víc, než naplní. Každá linka se porovná s tím, co "
+        "čeká na jejích zastávkách: náklad, který vozí, jak jsou pro něj zastávky hodnoceny a jak plná "
+        "byla její vozidla v okamžiku uložení hry. Vyžaduje čtení uložených her s mapou (OTTD_SAVE_DIR a "
+        "OTTD_MAP_DIR), protože zastávky linky se zjišťují spolu s její trasou.",
+    "Far behind": "Výrazně nestíhá",
+    "More vehicles": "Chce víc vozidel",
+    "Could spare some": "Lze ubrat",
+    "Lines and cargoes": "Linky a náklady",
+    "Lines with vehicles that carry something, counted once for every cargo they carry.":
+        "Linky s vozidly, která něco vozí, započítané jednou za každý náklad, který vozí.",
+    "Lines with 5 or more loads of their whole fleet waiting at their stops.":
+        "Linky, na jejichž zastávkách čeká aspoň pětinásobek toho, co uvezou všechna jejich vozidla dohromady.",
+    "Too few vehicles": "Málo vozidel",
+    "Lines with at least a whole fleet's load waiting at their stops, or with a stop rated below 38 % "
+    "for their cargo.":
+        "Linky, na jejichž zastávkách čeká aspoň tolik, kolik uvezou všechna jejich vozidla dohromady, "
+        "nebo se zastávkou hodnocenou pro jejich náklad pod 38 %.",
+    "Lines with several vehicles, less than 10 % of a fleet's load waiting, every stop rated 62 % or "
+    "better and vehicles less than 30 % full when the game was saved.":
+        "Linky s více vozidly, kde čeká méně než 10 % toho, co vozidla uvezou, každá zastávka je "
+        "hodnocena aspoň 62 % a vozidla byla v okamžiku uložení hry plná z méně než 30 %.",
+    "Share of that capacity that was loaded when the game was saved. Vehicles that carry cargo one "
+    "way and return empty cannot get much above half.":
+        "Podíl této kapacity, který byl v okamžiku uložení hry naložen. Vozidla, která vozí náklad jedním "
+        "směrem a vracejí se prázdná, se nedostanou o moc výš než na polovinu.",
+    "Furthest behind": "Nejvíc nestíhá",
+    "The line with the most cargo waiting at its stops for what its vehicles hold.":
+        "Linka, na jejíchž zastávkách čeká nejvíc nákladu v poměru k tomu, co její vozidla uvezou.",
+    "Emptiest": "Nejprázdnější",
+    "The line with several vehicles that were the emptiest when the game was saved.":
+        "Linka s více vozidly, která byla v okamžiku uložení hry nejprázdnější.",
+    "Most waiting for what the line holds": "Nejvíc čeká v poměru ke kapacitě linky",
+    "Fleet loads waiting": "Čeká (násobek kapacity)",
+    "The 12 lines with the most cargo at their stops, counted in loads of all their vehicles "
+    "together: at 2 the whole fleet would have to load twice to clear what waits now.":
+        "12 linek s nejvíce nákladem na zastávkách, počítáno v násobcích toho, co uvezou všechna jejich "
+        "vozidla dohromady: při hodnotě 2 by všechna vozidla musela naložit dvakrát, aby odvezla, co teď čeká.",
+    "Lines and what waits for them": "Linky a co na ně čeká",
+    "Every line and cargo, the ones that need vehicles first. Waiting adds up the line's cargo at "
+    "all its stops; a pile at a stop several lines call at is split between them by what their "
+    "vehicles hold. Fleet loads is that pile in loads of all the line's vehicles together, and "
+    "Lowest rating the worst among its stops.":
+        "Každá linka a náklad, nejdřív ty, které potřebují vozidla. Čeká sčítá náklad linky na všech "
+        "jejích zastávkách; hromada na zastávce, kam jezdí víc linek, se mezi ně dělí podle toho, kolik "
+        "jejich vozidla uvezou. Násobek kapacity je tato hromada v násobcích toho, co uvezou všechna "
+        "vozidla linky dohromady, a Nejnižší hodnocení je nejhorší z jejích zastávek.",
+    "Fleet loads": "Násobek kapacity",
+    "Verdict": "Verdikt",
+    "Emptiest vehicles": "Nejprázdnější vozidla",
+    "The 12 lines with several vehicles whose vehicles were the emptiest when the game was saved. "
+    "One snapshot can catch a line at a bad moment: look at it again after the next save.":
+        "12 linek s více vozidly, jejichž vozidla byla v okamžiku uložení hry nejprázdnější. Jeden snímek "
+        "může linku zachytit v nevhodné chvíli: podívej se znovu po dalším uložení.",
+    "Stops of these lines": "Zastávky těchto linek",
+    "What waits at each stop of each line, of the cargo the line carries, the largest piles first. "
+    "For this line is the part of the pile that falls to the line when other lines call there too.":
+        "Co čeká na každé zastávce každé linky z nákladu, který linka vozí, od největších hromad. "
+        "Pro tuto linku je část hromady, která na linku připadá, když tam jezdí i jiné linky.",
+    "For this line": "Pro tuto linku",
+    "Share of the capacity of the selected lines that was loaded at each snapshot, by vehicle type.":
+        "Podíl kapacity vybraných linek, který byl v každém snímku naložen, podle typu vozidla.",
+
+    # ---- Line --------------------------------------------------------------------
+    "OpenTTD Line": "OpenTTD Detail linky",
+    "One line in detail: what it earns, how full its vehicles are, where it goes and what waits at its "
+    "stops. Choose the line above, or click a line on another dashboard. Needs the savegame reader "
+    "with a map (OTTD_SAVE_DIR and OTTD_MAP_DIR) for the route and the stops.":
+        "Jedna linka podrobně: kolik vydělává, jak plná jsou její vozidla, kudy jede a co čeká na jejích "
+        "zastávkách. Linku vyber nahoře, nebo klikni na linku na jiném dashboardu. Pro trasu a zastávky "
+        "vyžaduje čtení uložených her s mapou (OTTD_SAVE_DIR a OTTD_MAP_DIR).",
+    "Carries": "Vozí",
+    "What kind of vehicles the line has and what they carry.": "Jaká vozidla linka má a co vozí.",
+    "Vehicles on the line.": "Vozidla na lince.",
+    "Profit of its vehicles in the last finished game year: income minus running costs.":
+        "Zisk jejích vozidel v posledním dokončeném herním roce: příjmy minus provozní náklady.",
+    "Profit of its vehicles in the running game year. It restarts every 1 January.":
+        "Zisk jejích vozidel v běžícím herním roce. Každého 1. ledna začíná znovu od nuly.",
+    "Last year's profit divided by the number of vehicles.": "Loňský zisk dělený počtem vozidel.",
+    "Share of the capacity of its vehicles that was loaded when the game was saved.":
+        "Podíl kapacity jejích vozidel, který byl v okamžiku uložení hry naložen.",
+    "Different stations in the orders of its vehicles.": "Různé stanice v příkazech jejích vozidel.",
+    "Profit": "Zisk",
+    "Last finished year": "Poslední dokončený rok",
+    "Running year": "Běžící rok",
+    "Profit of the line at each snapshot. The last finished year changes once a game year; the running "
+    "year climbs from 1 January and starts again.":
+        "Zisk linky v každém snímku. Poslední dokončený rok se mění jednou za herní rok; běžící rok roste "
+        "od 1. ledna a pak začíná znovu.",
+    "Where the line goes, along the rails and roads, or straight for ships and aircraft. Circles are "
+    "its stops: the larger, the more is waiting there; the colour is the worst rating. Stars are its "
+    "vehicles: red ones lost money last year. Point at anything for its numbers.":
+        "Kudy linka jede, po kolejích a silnicích, u lodí a letadel přímou čarou. Kolečka jsou její "
+        "zastávky: čím větší, tím víc tam čeká; barva je nejhorší hodnocení. Hvězdičky jsou její vozidla: "
+        "červená loni prodělala. Najetím na cokoli zobrazíš čísla.",
+    "The vehicles of the line, the one that earned the least first. A vehicle younger than two years "
+    "has not had a full year to earn anything yet.":
+        "Vozidla linky od toho, které vydělalo nejméně. Vozidlo mladší než dva roky ještě nemělo celý rok "
+        "na to, aby něco vydělalo.",
+    "Share of the capacity of its vehicles that was loaded at each snapshot. One snapshot can catch the "
+    "line at a bad moment; the run of them shows how full it travels.":
+        "Podíl kapacity jejích vozidel, který byl v každém snímku naložen. Jeden snímek může linku zachytit "
+        "v nevhodné chvíli; jejich řada ukáže, jak plná jezdí.",
+    "Waiting at its stops": "Čeká na jejích zastávkách",
+    "What waits at each of its stops at each snapshot, of the cargo the line carries. A pile that "
+    "keeps growing needs more or bigger vehicles.":
+        "Co čeká na každé její zastávce v každém snímku z nákladu, který linka vozí. Hromada, která stále "
+        "roste, potřebuje víc vozidel nebo větší.",
+    "What waits at each stop, of the cargo the line carries, and how the stop is rated for it. For "
+    "this line is the part of the pile that falls to the line when other lines call there too.":
+        "Co čeká na každé zastávce z nákladu, který linka vozí, a jak je pro něj zastávka hodnocena. "
+        "Pro tuto linku je část hromady, která na linku připadá, když tam jezdí i jiné linky.",
+
+    # ---- Station -----------------------------------------------------------------
+    "OpenTTD Station": "OpenTTD Detail stanice",
+    "One station in detail: what waits there, how it is rated for each cargo and which lines call "
+    "there. Choose the station above, or click a station on another dashboard. Needs the savegame "
+    "reader (OTTD_SAVE_DIR), with a map (OTTD_MAP_DIR) for the lines and the map.":
+        "Jedna stanice podrobně: co tam čeká, jak je hodnocena pro každý náklad a které linky tam jezdí. "
+        "Stanici vyber nahoře, nebo klikni na stanici na jiném dashboardu. Vyžaduje čtení uložených her "
+        "(OTTD_SAVE_DIR), pro linky a mapu i s mapou (OTTD_MAP_DIR).",
+    "Consists of": "Skládá se z",
+    "What the station has: a train station, a lorry station, a bus stop, an airport, a harbour.":
+        "Co stanice má: nádraží, nákladovou rampu, autobusovou zastávku, letiště, přístav.",
+    "The town the station belongs to.": "Město, ke kterému stanice patří.",
+    "Units of all cargo waiting at the station.": "Jednotky veškerého nákladu čekajícího ve stanici.",
+    "Cargo types": "Druhy nákladu",
+    "Cargoes the station has a rating for: the ones a vehicle has loaded here.":
+        "Náklady, pro které má stanice hodnocení: ty, které tu už nějaké vozidlo naložilo.",
+    "The worst of its ratings. The share of produced cargo a station receives grows with its rating.":
+        "Nejhorší z jejích hodnocení. Podíl vyrobeného nákladu, který stanice dostane, roste s hodnocením.",
+    "Without pickup": "Bez naložení",
+    "Days since a vehicle last loaded the cargo that has waited the longest.":
+        "Dny od chvíle, kdy vozidlo naposledy naložilo náklad, který čeká nejdéle.",
+    "Lines calling": "Linek zastavuje",
+    "Lines that have the station in their orders.": "Linky, které mají stanici ve svých příkazech.",
+    "What waits at the station at each snapshot, stacked by cargo. A pile that keeps growing needs "
+    "more or bigger vehicles.":
+        "Co čeká ve stanici v každém snímku, skládané podle nákladu. Hromada, která stále roste, "
+        "potřebuje víc vozidel nebo větší.",
+    "Rating by cargo": "Hodnocení podle nákladu",
+    "How the station is rated for each cargo at each snapshot. Ratings fall when vehicles come "
+    "rarely, load slowly or are old, and below 50 % the station receives less of what is produced.":
+        "Jak je stanice hodnocena pro každý náklad v každém snímku. Hodnocení klesá, když vozidla jezdí "
+        "zřídka, nakládají pomalu nebo jsou stará, a pod 50 % dostává stanice méně z toho, co se vyrobí.",
+    "Cargo now": "Náklad teď",
+    "Every cargo the station handles: how much waits, how the station is rated for it and how long "
+    "ago a vehicle last loaded it.":
+        "Každý náklad, který stanice odbavuje: kolik čeká, jak je pro něj stanice hodnocena a před jakou "
+        "dobou ho vozidlo naposledy naložilo.",
+    "Lines that call here": "Linky, které tu zastavují",
+    "The lines that have the station in their orders, the one that earned the least first, and "
+    "where their vehicles go from here. Click a line for its details.":
+        "Linky, které mají stanici ve svých příkazech, od té, která vydělala nejméně, a kam jejich "
+        "vozidla odtud jedou. Kliknutím na linku zobrazíš její podrobnosti.",
+    "Next stops": "Další zastávky",
+    "Where its lines go": "Kam jedou její linky",
+    "The routes of the lines that call at the station, and the station itself as a circle: the larger, "
+    "the more is waiting there; the colour is its worst rating. Red routes lost money last year. "
+    "Point at the dot on a route for the line.":
+        "Trasy linek, které ve stanici zastavují, a stanice sama jako kolečko: čím větší, tím víc tam "
+        "čeká; barva je její nejhorší hodnocení. Červené trasy loni prodělaly. Najetím na tečku na trase "
+        "zobrazíš linku.",
+    "Days since the last pickup": "Dní od posledního naložení",
+    "How long ago a vehicle last loaded each cargo. The longer, the lower the rating.":
+        "Před jakou dobou vozidlo naposledy naložilo každý náklad. Čím déle, tím nižší hodnocení.",
+
+    # ---- Changes -----------------------------------------------------------------
+    "OpenTTD Changes": "OpenTTD Co se změnilo",
+    "What changed: the newest savegame against one from a number of game years ago. Which lines earn "
+    "less than they did, where ratings fell and piles grew, which industries produce more or less or "
+    "are gone, and which towns grew. If the history does not reach that far back, the oldest savegame "
+    "there is stands in. Needs the savegame reader (OTTD_SAVE_DIR).":
+        "Co se změnilo: nejnovější uložená hra proti té z doby před několika herními lety. Které linky "
+        "vydělávají méně než dřív, kde kleslo hodnocení a narostly hromady, který průmysl vyrábí víc, "
+        "méně nebo zanikl a která města vyrostla. Když historie tak daleko nesahá, použije se nejstarší "
+        "uložená hra, která je k dispozici. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
+    "Compare with": "Porovnat s",
+    "1 year ago": "před 1 rokem",
+    "2 years ago": "před 2 lety",
+    "5 years ago": "před 5 lety",
+    "10 years ago": "před 10 lety",
+    "Compared over": "Porovnáno za",
+    "Game time between the two savegames that are compared. It is at least what Compare with "
+    "says, unless the history is shorter than that.":
+        "Herní čas mezi dvěma porovnávanými uloženými hrami. Je aspoň takový, jaký říká Porovnat s, "
+        "pokud není historie kratší.",
+    "Line profit": "Zisk linek",
+    "How the profit of all lines in the last finished year changed between the two savegames.":
+        "Jak se mezi oběma uloženými hrami změnil zisk všech linek za poslední dokončený rok.",
+    "Turned to loss": "Nově ve ztrátě",
+    "Lines that made a profit then and make a loss now.": "Linky, které tehdy vydělávaly a teď prodělávají.",
+    "How the number of vehicles changed.": "Jak se změnil počet vozidel.",
+    "Ratings that fell": "Kleslá hodnocení",
+    "Station cargoes rated at least 10 points lower than then.":
+        "Náklady ve stanicích hodnocené aspoň o 10 bodů hůř než tehdy.",
+    "Industries gone": "Zaniklý průmysl",
+    "Industries that produced something then and nothing in the last twelve months now: they "
+    "closed, or stand idle.":
+        "Průmysl, který tehdy něco vyráběl a teď za posledních dvanáct měsíců nic: zavřel, nebo stojí.",
+    "How the population of all towns together changed.": "Jak se změnila populace všech měst dohromady.",
+    "Largest profit drops": "Největší propady zisku",
+    "The 12 lines whose profit of the last finished year fell the most between the two savegames.":
+        "12 linek, jejichž zisk za poslední dokončený rok mezi oběma uloženými hrami klesl nejvíc.",
+    "Largest profit gains": "Největší nárůsty zisku",
+    "The 12 lines whose profit of the last finished year rose the most between the two savegames.":
+        "12 linek, jejichž zisk za poslední dokončený rok mezi oběma uloženými hrami vzrostl nejvíc.",
+    "Lines then and now": "Linky tehdy a teď",
+    "Every line in either savegame, the one that lost the most profit first. A line that was renamed "
+    "shows as one that is gone and one that is new.":
+        "Každá linka z jedné či druhé uložené hry, od té, která na zisku ztratila nejvíc. Přejmenovaná "
+        "linka se ukáže jako jedna zaniklá a jedna nová.",
+    "Veh. then": "Voz. tehdy",
+    "Veh. now": "Voz. teď",
+    "Profit then": "Zisk tehdy",
+    "Profit now": "Zisk teď",
+    "Ratings that fell most": "Hodnocení, která klesla nejvíc",
+    "The 12 station cargoes whose rating fell the most, in percentage points.":
+        "12 nákladů ve stanicích, jejichž hodnocení kleslo nejvíc, v procentních bodech.",
+    "Piles that grew most": "Hromady, které narostly nejvíc",
+    "More waiting": "Čeká navíc",
+    "The 12 station cargoes of which the most more waits now than then.":
+        "12 nákladů ve stanicích, kterých teď čeká oproti tehdejšku nejvíc navíc.",
+    "Industries that changed": "Průmysl, který se změnil",
+    "Industries whose production over twelve months changed by a quarter or more, and those that "
+    "are gone (closed, or idle for a year) or new. The largest drop first.":
+        "Průmysl, jehož výroba za dvanáct měsíců se změnila o čtvrtinu a víc, a ten, který zanikl "
+        "(zavřel, nebo rok stojí) nebo je nový. Od největšího propadu.",
+    "Every town with its population now and how it changed, the one that grew the most first.":
+        "Každé město se současnou populací a její změnou, od toho, které vyrostlo nejvíc.",
+
+    # ---- Towns and Industries ----------------------------------------------------
+    "OpenTTD Towns and Industries": "OpenTTD Města a průmysl",
+    "How the towns and industries of the map develop over the selected time range: which towns grow, "
+    "what the industries produce and how that changes. Changes are counted from the first savegame "
+    "in the time range to the newest. Needs the savegame reader (OTTD_SAVE_DIR).":
+        "Jak se města a průmysl na mapě vyvíjejí ve zvoleném časovém období: která města rostou, co "
+        "průmysl vyrábí a jak se to mění. Změny se počítají od první uložené hry v časovém období po "
+        "nejnovější. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
+    "People living in the selected towns.": "Lidé žijící ve vybraných městech.",
+    "Population growth": "Růst populace",
+    "How the population of the selected towns changed over the time range.":
+        "Jak se za časové období změnila populace vybraných měst.",
+    "Towns growing": "Rostoucí města",
+    "Selected towns with more people now than at the start of the time range, of all selected towns.":
+        "Vybraná města, která mají teď víc lidí než na začátku časového období, ze všech vybraných měst.",
+    "Fastest growing": "Roste nejrychleji",
+    "The selected town that gained the most people over the time range.":
+        "Vybrané město, kterému za časové období přibylo nejvíc lidí.",
+    "What the selected industries produced in the last twelve months.":
+        "Co vybraný průmysl vyrobil za posledních dvanáct měsíců.",
+    "Production change": "Změna výroby",
+    "How the yearly production of the selected industries changed over the time range.":
+        "Jak se za časové období změnila roční výroba vybraného průmyslu.",
+    "Industries producing": "Vyrábějící průmysl",
+    "Selected industries that produced something in the last twelve months.":
+        "Vybraný průmysl, který za posledních dvanáct měsíců něco vyrobil.",
+    "Population of the six largest towns": "Populace šesti největších měst",
+    "People in the six largest of the selected towns at each snapshot. A town grows faster when more "
+    "of its stations are served, and a city twice as fast as a town.":
+        "Lidé v šesti největších z vybraných měst v každém snímku. Město roste rychleji, když je "
+        "obsluhováno víc jeho stanic, a velkoměsto dvakrát rychleji než město.",
+    "Towns that grew most": "Města, která vyrostla nejvíc",
+    "New inhabitants": "Noví obyvatelé",
+    "The 12 selected towns that gained the most people over the time range.":
+        "12 vybraných měst, kterým za časové období přibylo nejvíc lidí.",
+    "Every selected town, largest first, with the people it gained or lost over the time range.":
+        "Všechna vybraná města od největšího, s lidmi, kteří jim za časové období přibyli nebo ubyli.",
+    "Growth": "Růst",
+    "Production by cargo": "Výroba podle nákladu",
+    "What the selected industries produced in the twelve months before each snapshot, stacked by cargo.":
+        "Co vybraný průmysl vyrobil za dvanáct měsíců před každým snímkem, skládané podle nákladu.",
+    "Largest changes in production": "Největší změny výroby",
+    "Change per year": "Změna za rok",
+    "The selected industries whose yearly production changed the most over the time range, the six "
+    "largest drops and the six largest gains.":
+        "Vybraný průmysl, jehož roční výroba se za časové období změnila nejvíc: šest největších propadů "
+        "a šest největších nárůstů.",
+    "Every selected industry that produced something in the last twelve months, largest first, with "
+    "how its yearly production changed over the time range.":
+        "Veškerý vybraný průmysl, který za posledních dvanáct měsíců něco vyrobil, od největšího, s tím, "
+        "jak se jeho roční výroba za časové období změnila.",
+
+    # ---- Subsidies ---------------------------------------------------------------
+    "OpenTTD Subsidies": "OpenTTD Dotace",
+    "The subsidies of the game: what is on offer and for how long, whether there are stations at both "
+    "ends already, and what has been awarded. A subsidy goes to the first company that carries the "
+    "cargo from the one place to the other, and its deliveries between the two then pay more for as "
+    "long as the subsidy runs. Needs the savegame reader (OTTD_SAVE_DIR), with a map (OTTD_MAP_DIR) "
+    "for the map and the distances.":
+        "Dotace ve hře: co je v nabídce a jak dlouho, jestli už na obou koncích stojí stanice a co bylo "
+        "přiděleno. Dotaci získá první firma, která náklad z jednoho místa do druhého doveze, a její "
+        "dodávky mezi těmito místy pak vynášejí víc po celou dobu trvání dotace. Vyžaduje čtení uložených "
+        "her (OTTD_SAVE_DIR), pro mapu a vzdálenosti i s mapou (OTTD_MAP_DIR).",
+    "Offered": "Nabízené",
+    "Awarded": "Přidělené",
+    "Subsidies nobody has won yet. The first company to carry the cargo between the two places wins.":
+        "Dotace, které ještě nikdo nezískal. Získá je první firma, která náklad mezi oběma místy doveze.",
+    "Subsidies that have been won and still run.": "Dotace, které někdo získal a které ještě běží.",
+    "Lapsing soon": "Brzy propadnou",
+    "Offers that are withdrawn within two months if nobody wins them.":
+        "Nabídky, které do dvou měsíců zaniknou, pokud je nikdo nezíská.",
+    "Shortest offer": "Nejkratší nabídka",
+    "Tiles between the two places of the offer that is the shortest way, east-west plus north-south.":
+        "Počet polí mezi oběma místy nabídky s nejkratší trasou, východ–západ plus sever–jih.",
+    "Both ends served": "S oběma stanicemi",
+    "Offers between two places that both have a station in their town already: a line between "
+    "those stations may be all it takes.":
+        "Nabídky mezi dvěma místy, která už obě mají ve svém městě stanici: možná stačí jen linka mezi "
+        "těmito stanicemi.",
+    "Awards end in": "Přidělené končí za",
+    "Months until the first of the awarded subsidies ends.":
+        "Měsíce do konce té z přidělených dotací, která skončí první.",
+    "Pays": "Vynáší",
+    "How many times the usual payment a delivery under a subsidy earns. It is a setting of the game.":
+        "Kolikanásobek běžné platby vynese dodávka s dotací. Je to nastavení hry.",
+    "Offers": "Nabídky",
+    "What is on offer, the one that lapses first at the top. Stations at origin and at destination count "
+    "the stations in the town at that end, or in the town an industry belongs to: with stations at "
+    "both ends the subsidy may only need a line between them. Click a place for what it produces.":
+        "Co je v nabídce, nahoře ta, která propadne první. Stanic na začátku a Stanic v cíli počítají "
+        "stanice ve městě na daném konci, nebo ve městě, ke kterému průmysl patří: se stanicemi na obou "
+        "koncích může dotaci stačit jen linka mezi nimi. Kliknutím na místo zobrazíš, co produkuje.",
+    "Distance": "Vzdálenost",
+    "Months left": "Zbývá měsíců",
+    "Stations at origin": "Stanic na začátku",
+    "Stations at destination": "Stanic v cíli",
+    "Subsidies on the map": "Dotace na mapě",
+    "A line from where each subsidy starts to where it ends: blue while it is on offer, green once "
+    "awarded. Circles are the stations: the larger, the more is waiting there; the colour is the "
+    "worst rating. Point at the dot in the middle of a line for the subsidy.":
+        "Čára od začátku každé dotace k jejímu cíli: modrá, dokud je v nabídce, zelená po přidělení. "
+        "Kolečka jsou stanice: čím větší, tím víc tam čeká; barva je nejhorší hodnocení. Najetím na tečku "
+        "uprostřed čáry zobrazíš dotaci.",
+    "Subsidy routes": "Trasy dotací",
+    "Subsidies": "Dotace",
+    "Subsidy": "Dotace",
+    "Awarded subsidies": "Přidělené dotace",
+    "The subsidies that run, the one that ends first at the top, and the company that won each.":
+        "Běžící dotace, nahoře ta, která skončí první, a firma, která každou získala.",
+    "The subsidies that run, the one that ends first at the top.":
+        "Běžící dotace, nahoře ta, která skončí první.",
+    "Stations at the ends of the offers": "Stanice na koncích nabídek",
+    "The stations in the towns the offers start or end in: the ones a new line could use. Click a "
+    "station for its details.":
+        "Stanice ve městech, kde nabídky začínají nebo končí: ty, které by nová linka mohla využít. "
+        "Kliknutím na stanici zobrazíš její podrobnosti.",
+    "Offered and awarded": "Nabízené a přidělené",
+    "How many subsidies were on offer and how many ran at each snapshot.":
+        "Kolik dotací bylo v každém snímku v nabídce a kolik jich běželo.",
+
+    # ---- Vehicle Models ----------------------------------------------------------
+    "OpenTTD Vehicle Models": "OpenTTD Modely vozidel",
+    "The vehicle models in use: what each earns per vehicle, how reliable its vehicles are and how "
+    "far the model is through its life. A vehicle is as reliable as its model is when it is "
+    "serviced, so the vehicles of a model past its best break down more every year. Needs the "
+    "savegame reader (OTTD_SAVE_DIR); models of a vehicle NewGRF are named when the bridge can read "
+    "the NewGRF (OTTD_NEWGRF_DIR).":
+        "Používané modely vozidel: kolik každý vydělá na vozidlo, jak spolehlivá jsou jeho vozidla a v "
+        "jaké fázi života model je. Vozidlo je tak spolehlivé, jak spolehlivý je jeho model ve chvíli "
+        "servisu, takže vozidla modelu za zenitem mají poruch rok od roku víc. Vyžaduje čtení uložených "
+        "her (OTTD_SAVE_DIR); modely z NewGRF s vozidly mají název, pokud bridge může NewGRF přečíst "
+        "(OTTD_NEWGRF_DIR).",
+    "At its best": "Na vrcholu",
+    "Past its best": "Za zenitem",
+    "Models in use": "Používané modely",
+    "Different vehicle models that have at least one vehicle.":
+        "Různé modely vozidel, které mají aspoň jedno vozidlo.",
+    "Vehicles of these models.": "Vozidla těchto modelů.",
+    "Best earner": "Nejlépe vydělává",
+    "The model whose vehicles earned the most each in the last finished game year.":
+        "Model, jehož vozidla v posledním dokončeném herním roce vydělala v průměru nejvíc.",
+    "Worst earner": "Nejhůř vydělává",
+    "The model whose vehicles earned the least each in the last finished game year.":
+        "Model, jehož vozidla v posledním dokončeném herním roce vydělala v průměru nejméně.",
+    "Past their best": "Za zenitem",
+    "Models whose reliability falls from year to year. Their vehicles come out of every service "
+    "less reliable than before.":
+        "Modely, jejichž spolehlivost rok od roku klesá. Jejich vozidla vyjíždějí z každého servisu "
+        "méně spolehlivá než dřív.",
+    "No longer sold": "Už se neprodávají",
+    "Models in use that cannot be bought any more: their vehicles cannot be replaced like for like.":
+        "Používané modely, které už nejdou koupit: jejich vozidla nelze nahradit stejným modelem.",
+    "Least reliable": "Nejporuchovější",
+    "The model whose vehicles had the lowest reliability on average when the game was saved.":
+        "Model, jehož vozidla měla v okamžiku uložení hry v průměru nejnižší spolehlivost.",
+    "Profit per vehicle": "Zisk na vozidlo",
+    "Last year's profit of each model divided by the number of its vehicles, for the 15 models that "
+    "earn the most. Vehicles bought during the year pull a model down.":
+        "Loňský zisk každého modelu dělený počtem jeho vozidel, pro 15 modelů, které vydělávají nejvíc. "
+        "Vozidla koupená během roku model stahují dolů.",
+    "Models": "Modely",
+    "Every model in use, the one that earns the least per vehicle first. Capacity and Age are the "
+    "average of its vehicles, Reliability what they had when the game was saved and Bought now what a "
+    "new or freshly serviced vehicle of the model gets. A model is new while its reliability still "
+    "rises, then at its best for some years, and past its best once it falls.":
+        "Každý používaný model, od toho, který vydělá na vozidlo nejméně. Kapacita a Stáří jsou průměr "
+        "jeho vozidel, Spolehlivost to, co měla v okamžiku uložení hry, a Při koupi to, co dostane nové "
+        "nebo čerstvě servisované vozidlo modelu. Model je nový, dokud jeho spolehlivost roste, pak je "
+        "několik let na vrcholu a za zenitem, jakmile začne klesat.",
+    "Model": "Model",
+    "Bought now": "Při koupi",
+    "Model is": "Model je",
+    "On sale": "V prodeji",
+    "Vehicles by model": "Vozidla podle modelu",
+    "How many vehicles of each model there were at each snapshot, stacked: how the fleet shifts from "
+    "one model to another.":
+        "Kolik vozidel každého modelu bylo v každém snímku, skládané: jak se vozový park přesouvá od "
+        "jednoho modelu k druhému.",
+    "Least reliable models": "Nejméně spolehlivé modely",
+    "The 12 models whose vehicles were the least reliable on average when the game was saved. "
+    "Below 50 % a vehicle breaks down often.":
+        "12 modelů, jejichž vozidla byla v okamžiku uložení hry v průměru nejméně spolehlivá. Pod 50 % "
+        "má vozidlo poruchu často.",
+    "Vehicles to replace": "Vozidla k výměně",
+    "Worn out": "Dosluhuje",
+    "Model not sold": "Model se neprodává",
+    "Model past its best": "Model za zenitem",
+    "Vehicles past the age their model is built for, and vehicles of a model that is past its best "
+    "or no longer sold, the one with the least life left first. Click a vehicle to find it in the fleet.":
+        "Vozidla starší, než na kolik je jejich model stavěný, a vozidla modelu, který je za zenitem nebo "
+        "se už neprodává, od toho, kterému zbývá nejméně života. Kliknutím na vozidlo ho najdeš ve "
+        "vozovém parku.",
+    "Reason": "Důvod",
+
+    # ---- Infrastructure ----------------------------------------------------------
+    "OpenTTD Infrastructure": "OpenTTD Infrastruktura",
+    "What the companies have built: rail by type, roads, signals, canals, station tiles and airports, "
+    "counted the way the game's infrastructure window counts them, and how that grew over the selected "
+    "time range. The monthly upkeep is what the game charges for it; it stays at zero while the "
+    "game's infrastructure maintenance setting is off. Needs the savegame reader (OTTD_SAVE_DIR).":
+        "Co firmy postavily: koleje podle typu, silnice, návěstidla, kanály, pole stanic a letiště, "
+        "počítáno tak, jak je počítá herní okno infrastruktury, a jak to ve zvoleném časovém období "
+        "rostlo. Měsíční údržba je to, co si za to hra účtuje; zůstává na nule, dokud je herní nastavení "
+        "údržby infrastruktury vypnuté. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
+    "What the company has built: rail by type, roads, signals, canals, station tiles and airports, "
+    "counted the way the game's infrastructure window counts them, and how that grew over the selected "
+    "time range. The monthly upkeep is what the game charges for it; it stays at zero while the "
+    "game's infrastructure maintenance setting is off. Needs the savegame reader (OTTD_SAVE_DIR).":
+        "Co firma postavila: koleje podle typu, silnice, návěstidla, kanály, pole stanic a letiště, "
+        "počítáno tak, jak je počítá herní okno infrastruktury, a jak to ve zvoleném časovém období "
+        "rostlo. Měsíční údržba je to, co si za to hra účtuje; zůstává na nule, dokud je herní nastavení "
+        "údržby infrastruktury vypnuté. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
+    "Rail": "Koleje",
+    "Roads": "Silnice",
+    "Tram track": "Tramvajové koleje",
+    "Signals": "Návěstidla",
+    "Canals": "Kanály",
+    "Station tiles": "Pole stanic",
+    "Railway": "Železnice",
+    "Electrified railway": "Elektrizovaná železnice",
+    "Monorail": "Monorail",
+    "Maglev": "Maglev",
+    "Road": "Silnice",
+    "Tramway": "Tramvajová trať",
+    "Pieces of rail of all types. A tile holds one or two pieces of plain track; points, crossings, "
+    "bridges and tunnels count for more, as in the game.":
+        "Kusy kolejí všech typů. Na jednom poli je jeden nebo dva kusy prosté koleje; výhybky, křížení, "
+        "mosty a tunely se počítají za víc, stejně jako ve hře.",
+    "Electrified": "Elektrizováno",
+    "Share of the rail that is not plain railway: electrified railway, monorail and maglev.":
+        "Podíl kolejí, které nejsou obyčejná železnice: elektrizovaná železnice, monorail a maglev.",
+    "Pieces of road and tram track the companies own. The roads of the towns belong to nobody.":
+        "Kusy silnic a tramvajových kolejí, které firmy vlastní. Silnice měst nepatří nikomu.",
+    "Pieces of road and tram track the company owns. The roads of the towns are not its own.":
+        "Kusy silnic a tramvajových kolejí, které firma vlastní. Silnice měst jí nepatří.",
+    "Signals on the rail.": "Návěstidla na kolejích.",
+    "Tiles of train stations, road stops, docks and waypoints. Airports are counted apart.":
+        "Pole nádraží, silničních zastávek, přístavů a směrových bodů. Letiště se počítají zvlášť.",
+    "Airports and heliports.": "Letiště a heliporty.",
+    "Monthly upkeep": "Měsíční údržba",
+    "What the game charges a month for all of it. Zero while the game's infrastructure maintenance "
+    "setting is off; rail and road types of a NewGRF are left out, as their price is not known.":
+        "Co si hra měsíčně účtuje za všechno dohromady. Nula, dokud je herní nastavení údržby "
+        "infrastruktury vypnuté; typy kolejí a silnic z NewGRF se nezapočítávají, protože jejich cena "
+        "není známa.",
+    "Track by type": "Tratě podle typu",
+    "Pieces of rail, road and tram track at each snapshot, stacked by type.":
+        "Kusy kolejí, silnic a tramvajových kolejí v každém snímku, skládané podle typu.",
+    "Signals, station tiles and canals": "Návěstidla, pole stanic a kanály",
+    "What else stands on the map at each snapshot. Canals count the tiles of canals, locks and ship depots.":
+        "Co dalšího stojí na mapě v každém snímku. Kanály počítají pole kanálů, zdymadel a lodních dep.",
+    "Built now": "Postaveno teď",
+    "Everything in the infrastructure window, the largest first: how much there is, how much of it "
+    "was added within the time range and what it costs a month.":
+        "Vše z okna infrastruktury od největší položky: kolik toho je, kolik přibylo v časovém období a "
+        "kolik to stojí měsíčně.",
+    "What": "Co",
+    "Pieces": "Kusů",
+    "Added": "Přibylo",
+    "Added in the time range": "Přibylo v časovém období",
+    "How much more of each there is now than at the start of the time range. Less than before "
+    "shows as a bar to the left: something was removed.":
+        "O kolik je čeho teď víc než na začátku časového období. Když je toho méně než dřív, míří "
+        "sloupec doleva: něco bylo odstraněno.",
+    "Rail per train": "Kolejí na vlak",
+    "Pieces of rail for every train at each snapshot. It falls when trains are added to the rail "
+    "there is, and rises when rail is built that few trains use yet.":
+        "Kusy kolejí připadající na jeden vlak v každém snímku. Klesá, když na stávající koleje přibývají "
+        "vlaky, a roste, když se staví koleje, po kterých zatím jezdí málo vlaků.",
+    "Monthly upkeep by kind": "Měsíční údržba podle druhu",
+    "What the game charges a month for each kind of infrastructure at each snapshot, stacked. "
+    "Flat at zero while the game's infrastructure maintenance setting is off.":
+        "Co si hra měsíčně účtuje za každý druh infrastruktury v každém snímku, skládané. Zůstává na "
+        "nule, dokud je herní nastavení údržby infrastruktury vypnuté.",
 }
