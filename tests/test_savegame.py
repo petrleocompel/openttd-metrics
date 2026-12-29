@@ -692,7 +692,7 @@ def test_town_population_and_acceptance(tmp_path):
     assert ("openttd_town_acceptance,game=g,town=Alpha,town_id=0,cargo=Coal,kind=industry,"
             "acceptor=Power\\ Station "
             "acceptance=8i,count=2i,delivered_last_month=40i,delivered_year=100i,population=252i 5") in lines
-    assert lines[-1].endswith(",houses=6i,houses_known=1i 5")
+    assert lines[-1].endswith(",houses=6i,houses_known=1i,links=0i 5")
 
 
 def test_unknown_house_set_reports_no_house_acceptance(tmp_path):
@@ -707,7 +707,7 @@ def test_unknown_house_set_reports_no_house_acceptance(tmp_path):
     assert [a.acceptor for a in gamma.accepts] == ["Factory"] * 3
     lines = sg.snapshot_to_lines(snap, "g", "5")
     assert not [l for l in lines if l.startswith("openttd_town,") or "kind=houses" in l]
-    assert lines[-1].endswith(",houses=6i,houses_known=0i 5")
+    assert lines[-1].endswith(",houses=6i,houses_known=0i,links=0i 5")
 
 
 def test_house_ids_of_older_savegames(tmp_path):
@@ -856,6 +856,19 @@ def test_lines_know_the_way_they_go(tmp_path):
     main = next(line for line in snap.lines if line.name == "Main")
     assert (main.legs[0].start, main.legs[0].end) == ((3.5, 5.5), (20.5, 8.5))
 
+    # A hop is from a stop to the next one, by whatever way: no waypoint, and
+    # there and back are two.
+    assert {line.name: line.hops for line in snap.lines} == {
+        "Main": [("Halt", "Far"), ("Far", "Halt")],
+        "Side → Halt": [("Side", "Halt"), ("Halt", "Side")],
+        "Halt → Station #7": [],
+        "Halt → Side": [("Halt", "Side"), ("Side", "Halt")],
+    }
+    hops = [l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_line_hop,")]
+    assert len(hops) == 6
+    assert hops[0] == ("openttd_line_hop,game=g,company_id=0,company_name=Company\\ 1,vehicle_type=train,"
+                       "line=Main,cargo=None,origin=Halt,destination=Far vehicles=2i 5")
+
     lines = [l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_line_leg,")]
     assert len(lines) == 5
     lon, lat = snap.projection.lonlat(3.5, 5.5)
@@ -940,6 +953,141 @@ def test_a_save_without_a_map_has_no_legs(save_path):
     assert all(not line.legs for line in snap.lines)
     assert not [l for l in sg.snapshot_to_lines(snap, "g", "5")
                 if l.startswith(("openttd_line_leg,", "openttd_line_path,"))]
+
+
+# ---------------------------------------------------------------------------
+# Cargo distribution: the link graph and where waiting cargo goes next
+# ---------------------------------------------------------------------------
+
+LINK_GOODS = [("status", "u8"), ("rating", "u8"), ("link_graph", "u16"), ("node", "u16"),
+              ("cargo", [("first", "u16"), ("second", "u32[]")]),
+              ("flow", [("source", "u16"), ("via", "u16"), ("share", "u32"), ("restricted", "u8")])]
+LINK_STNN = [("facilities", "u8"), ("normal", [("base", BASE), ("goods", LINK_GOODS)]),
+             ("waypoint", [("base", BASE)])]
+LGRP = [("last_compression", "i32"), ("cargo", "u8"),
+        ("nodes", [("supply", "u32"), ("station", "u16"),
+                   ("edges", [("capacity", "u32"), ("usage", "u32"), ("travel_time_sum", "u64"),
+                              ("dest_node", "u16")])])]
+LINK_PATS = PATS + [(f"linkgraph.distribution_{kind}", "u8") for kind in sg.DISTRIBUTION_SETTINGS]
+ANY_STATION = 0xFFFF
+
+
+def linked_save(size: int = 0, settings: bool = True) -> bytes:
+    """Three stations with passengers (cargo 0) between them, in one link graph
+    that was last compressed 59 days ago: what it has added up is two months' worth."""
+    def stop(name, x, y, goods):
+        return {"facilities": 4, "normal": [{"base": [{"xy": y * size + x, "town": 1, "name": name, "owner": 0}],
+                                             "goods": [goods]}]}
+
+    def edge(to, capacity, usage, ticks):
+        return {"dest_node": to, "capacity": capacity, "usage": usage, "travel_time_sum": ticks}
+
+    world = [table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}}),
+             riff("MAPT", bytes(size * size)), riff("MAPH", bytes(size * size)),
+             riff("MAP5", bytes(size * size))] if size else []
+    return savegame(
+        *world,
+        table("DATE", DATE + [("economy_date", "i32")], {0: {"date": 2000, "economy_date": 1059}}),
+        table("PATS", LINK_PATS if settings else PATS,
+              {0: {"linkgraph.distribution_pax": 1, "linkgraph.distribution_mail": 2}}),
+        table("CITY", CITY, {0: {"name": "Alpha"}}),
+        table("CAPA", CAPA + [("source", "u16")], {
+            0: {"count": 30, "source": 0}, 1: {"count": 12, "source": 2},   # the 12 came from Far
+            2: {"count": 5, "source": 0}, 3: {"count": 9, "source": 1}, 4: {"count": 4, "source": 1}}),
+        table("STNN", LINK_STNN, {
+            0: stop("Hub", 4, 4, {
+                "status": 2, "rating": 255, "link_graph": 3, "node": 1,
+                "cargo": [{"first": 1, "second": [1, 2]}, {"first": ANY_STATION, "second": [3]}],
+                "flow": [{"source": 0, "via": 1, "share": 70}, {"source": 2, "via": 1, "share": 20},
+                         {"source": 0, "via": 2, "share": 40}, {"source": 1, "via": 0, "share": 15}]}),
+            1: stop("Near", 10, 4, {
+                "status": 2, "rating": 128, "link_graph": 3, "node": 0,
+                # For a station no link leads to any more, and for one that is gone.
+                "cargo": [{"first": 2, "second": [4]}, {"first": 7, "second": [5]}]}),
+            # It says it is another node than the one the graph has it at.
+            2: stop("Far", 40, 20, {"status": 2, "rating": 128, "link_graph": 3, "node": 5})}),
+        table("LGRP", LGRP, {3: {"last_compression": 1000, "cargo": 0, "nodes": [
+            {"supply": 100, "station": 1, "edges": [edge(1, 90, 45, 90 * 74 * 3)]},
+            {"supply": 400, "station": 0, "edges": [edge(0, 200, 150, 200 * 74 * 8), edge(2, 60, 0, 60 * 74 * 20),
+                                                    edge(1, 50, 50, 0), edge(9, 50, 50, 0)]},
+            {"supply": 50, "station": 2, "edges": [edge(1, 80, 80, 80 * 74)]}]}}),
+        table("ORDL", ORDL, {}), table("GRPS", GRPS, {}), table("VEHS", VEHS, {}),
+    )
+
+
+def test_links_of_the_cargo_distribution(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(linked_save())
+    snap = sg.parse_snapshot(path)
+    assert snap.distribution == {"pax": 1, "mail": 2, "armoured": 0, "default": 0}
+    links = {(l.origin, l.destination): l for l in snap.links}
+    # Far disowns its node, so its link is left out; so are a link of a station
+    # to itself and one to a node the graph does not have.
+    assert set(links) == {("Near", "Hub"), ("Hub", "Near"), ("Hub", "Far"), ("Near", "Far")}
+    there = links["Hub", "Near"]
+    # Half of what two months added up; the plan is what the flows send that way.
+    assert (there.capacity, there.usage, there.planned, there.waiting) == (100, 75, 90, 42)
+    assert (there.travel_days, there.linked, there.cargo, there.company) == (8, True, "Passengers", 0)
+    assert (links["Hub", "Far"].capacity, links["Hub", "Far"].usage, links["Hub", "Far"].planned) == (30, 0, 40)
+    assert (links["Hub", "Far"].waiting, links["Hub", "Far"].travel_days) == (0, 20)
+    assert (links["Near", "Hub"].capacity, links["Near", "Hub"].planned) == (45, 0)
+    # Cargo waits for a link the game no longer has.
+    gone = links["Near", "Far"]
+    assert (gone.linked, gone.waiting, gone.capacity, gone.planned) == (False, 9, 0, 0)
+
+    cargo = {s.name: s.cargo[0] for s in snap.stations}
+    hub = cargo["Hub"]
+    # 47 wait: 5 of them for any station, 12 came from elsewhere.
+    assert (hub.waiting, hub.unrouted, hub.transfer, hub.supply) == (47, 5, 12, 200)
+    # The 4 for the station that is gone still wait, for no link.
+    assert (cargo["Near"].waiting, cargo["Near"].unrouted, cargo["Near"].transfer, cargo["Near"].supply) \
+        == (13, 0, 0, 50)
+    assert cargo["Far"].supply is None
+
+    lines = sg.snapshot_to_lines(snap, "g", "5")
+    assert [l for l in lines if l.startswith("openttd_link,")][1] == (
+        "openttd_link,game=g,company_id=0,company_name=Company\\ 1,cargo=Passengers,origin=Hub,"
+        "destination=Near capacity=100i,usage=75i,planned=90i,waiting=42i,travel_days=8i,linked=1i 5")
+    assert ("openttd_link,game=g,company_id=0,company_name=Company\\ 1,cargo=Passengers,origin=Near,"
+            "destination=Far capacity=0i,usage=0i,planned=0i,waiting=9i,travel_days=0i,linked=0i 5") in lines
+    assert next(l for l in lines if l.startswith("openttd_station_cargo,") and "station=Hub," in l).endswith(
+        " waiting=47i,rating=100i,days_since_pickup=0i,unrouted=5i,transfer=12i,supply=200i 5")
+    assert next(l for l in lines if l.startswith("openttd_station_cargo,") and "station=Far," in l).endswith(
+        "days_since_pickup=0i,unrouted=0i,transfer=0i 5")
+    assert next(l for l in lines if l.startswith("openttd_savegame,")).endswith(
+        ",links=3i,distribution_pax=1i,distribution_mail=2i,distribution_armoured=0i,distribution_default=0i 5")
+
+
+def test_links_are_placed_on_the_map(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(linked_save(size=64))
+    snap = sg.parse_snapshot(path)
+    there = next(l for l in snap.links if (l.origin, l.destination) == ("Hub", "Near"))
+    assert (there.start, there.end) == ((4.5, 4.5), (10.5, 4.5))
+    line = next(l for l in sg.snapshot_to_lines(snap, "g", "5")
+                if l.startswith("openttd_link,") and "origin=Hub,destination=Near " in l)
+    (lon, lat), (lon2, lat2) = snap.projection.lonlat(4.5, 4.5), snap.projection.lonlat(10.5, 4.5)
+    dot = snap.projection.lonlat(6.5, 4.5)       # a third of the way, clear of the dot of the way back
+    assert line.endswith(f"linked=1i,from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f},"
+                         f"lon={dot[0]:.5f},lat={dot[1]:.5f} 5")
+
+
+def test_a_game_that_hands_cargo_out_manually(save_path, tmp_path):
+    # All cargo waits for any station but what the sample has a next station for,
+    # and a savegame without the settings says nothing about the distribution.
+    snap = sg.parse_snapshot(save_path)
+    assert snap.distribution == {}
+    assert [(l.origin, l.destination, l.cargo, l.waiting, l.linked) for l in snap.links] == [
+        ("Alpha North", "Coal, Inc = Pit", "Passengers", 42, False),
+        ("Alpha North", "Coal, Inc = Pit", "Coal", 300, False)]
+    cargo = {c.cargo: c for c in snap.stations[0].cargo}
+    assert (cargo["Coal"].unrouted, cargo["Coal"].transfer, cargo["Coal"].supply) == (0, None, None)
+    line = next(l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_station_cargo,"))
+    assert line.endswith("days_since_pickup=10i,unrouted=0i 5")
+
+    path = tmp_path / "b.sav"
+    path.write_bytes(linked_save(settings=False))
+    assert sg.parse_snapshot(path).distribution == {}
 
 
 # ---------------------------------------------------------------------------
@@ -1527,7 +1675,7 @@ def test_line_protocol(save_path):
         "openttd_vehicle": 4, "openttd_line": 3, "openttd_station_cargo": 2,
         "openttd_station": 1, "openttd_company_expenses": 13, "openttd_company_cargo": 2,
         "openttd_town_cargo": 1, "openttd_town_rating": 1, "openttd_industry_cargo": 2,
-        "openttd_savegame": 1,
+        "openttd_savegame": 1, "openttd_line_hop": 4, "openttd_link": 2,
     }
 
     train = next(l for l in by_measurement["openttd_vehicle"] if "vehicle_type=train" in l)
@@ -1557,7 +1705,7 @@ def test_line_protocol(save_path):
     assert by_measurement["openttd_savegame"][0] == (
         "openttd_savegame,game=my\\ game save_version=368i,game_date=715495i,paused=1i,file_size=1234i,"
         "parse_ms=56i,vehicles=4i,lines=3i,stations=2i,towns=2i,industries=3i,towns_named=1i,"
-            "houses=0i,houses_known=1i 1700000000")
+            "houses=0i,houses_known=1i,links=0i 1700000000")
     assert by_measurement["openttd_town_cargo"] == [
         "openttd_town_cargo,game=my\\ game,town=Alpha,town_id=0,cargo=Passengers produced_last_month=100i,"
         "transported_last_month=40i,produced_year=210i,transported_year=51i,is_city=1i 1700000000"]

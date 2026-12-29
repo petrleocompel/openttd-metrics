@@ -774,6 +774,15 @@ _GES_RATING = 1 << 1  # cargo has been picked up here, so it has a rating
 
 _MAX_COMPANIES = 15
 
+#: The station number that stands for "any station": where cargo goes that the
+#: game has not planned a way for (StationID::Invalid()).
+_ANY_STATION = 0xFFFF
+#: Game ticks in a day (Ticks::DAY_TICKS); a link's travel time is kept in ticks.
+_DAY_TICKS = 74
+#: How the game hands cargo out among destinations (DistributionType), by the
+#: setting that says so for a class of cargo: 0 manual, 1 asymmetric, 2 symmetric.
+DISTRIBUTION_SETTINGS = ("pax", "mail", "armoured", "default")
+
 #: Days a vehicle must exist before OpenTTD itself judges its profit.
 VEHICLE_PROFIT_MIN_AGE = 730
 
@@ -995,6 +1004,10 @@ class Line:
     vehicles: list[Vehicle] = field(default_factory=list)
     #: The way its vehicles go, each pair of stops once; empty without a map.
     legs: list[Leg] = field(default_factory=list)
+    #: From which station to which its vehicles carry cargo: every stop with
+    #: the one that follows it in the orders, each such pair once. Unlike a
+    #: leg, a hop has a direction and skips the waypoints on the way.
+    hops: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -1003,6 +1016,16 @@ class StationCargo:
     waiting: int
     rating: int               # percent
     days_since_pickup: int
+    #: The part of ``waiting`` that goes to "any station": the game has planned
+    #: no way for it, so the next vehicle of any line takes it. With manual
+    #: distribution that is all of it.
+    unrouted: int = 0
+    #: The part of ``waiting`` that came here from another station and changes
+    #: vehicles; ``None`` for a savegame that does not say where cargo came from.
+    transfer: Optional[int] = None
+    #: What arrives at the station to be carried away, in a month, as the game's
+    #: link graph counts it; ``None`` while the station is in no link graph.
+    supply: Optional[int] = None
 
 
 @dataclass
@@ -1014,6 +1037,31 @@ class Station:
     town: str = ""
     position: Optional[tuple[float, float]] = None
     cargo: list[StationCargo] = field(default_factory=list)
+
+
+@dataclass
+class Link:
+    """A link of the game's cargo distribution: one cargo from a station to
+    the next one its vehicles stop at. The numbers are the ones the game's
+    link graph overlay shows, per month."""
+    company: int
+    cargo: str
+    origin: str
+    destination: str
+    #: What the vehicles that travelled the link could have carried.
+    capacity: int = 0
+    #: What they did carry.
+    usage: int = 0
+    #: What the game plans to send over it.
+    planned: int = 0
+    #: What waits at the origin for exactly this link.
+    waiting: int = 0
+    #: How long the vehicles take, in days.
+    travel_days: int = 0
+    #: Whether the game has the link. Cargo can wait for one that is gone.
+    linked: bool = True
+    start: Optional[tuple[float, float]] = None
+    end: Optional[tuple[float, float]] = None
 
 
 @dataclass
@@ -1131,6 +1179,12 @@ class Snapshot:
     engines: dict[int, Engine] = field(default_factory=dict)
     subsidies: list[Subsidy] = field(default_factory=list)
     infrastructure: list[Infrastructure] = field(default_factory=list)
+    #: The links of the cargo distribution, and the waiting cargo that has a
+    #: next station; empty for a game that hands all cargo out manually.
+    links: list[Link] = field(default_factory=list)
+    #: How cargo is handed out, by ``DISTRIBUTION_SETTINGS``: 0 manual,
+    #: 1 asymmetric, 2 symmetric. Empty for a savegame without the settings.
+    distribution: dict[str, int] = field(default_factory=dict)
     towns_named: bool = True
     #: House tiles on the map, and whether all of them are of a known kind.
     houses: int = 0
@@ -1143,7 +1197,7 @@ class Snapshot:
 
 _WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "HIDS", "MAPS", "CITY", "INDY", "STNN",
                   "CAPA", "VEHS", "ORDL", "GRPS", "PLYR", "SUBS", "ENGN", "EIDS", "ECMY",
-                  "RAIL", "ROTT")
+                  "RAIL", "ROTT", "LGRP")
 # Tile type, height and the eight bytes of a tile, m1 to m8 (MAPO is m1, M3LO
 # m3, M3HI m4, MAPE m6). Houses, the picture of the map, the routes and the
 # infrastructure each read some of them.
@@ -1179,16 +1233,19 @@ def parse_snapshot(path: str | os.PathLike,
     towns = _town_names(chunks, newgrfs, snap, lang)
     stations = _station_names(chunks, towns, lang)
     packets = {i: row.get("count", 0) for i, row in chunks["CAPA"].items()}
+    # The station a packet of cargo was first loaded at, where the savegame says.
+    first_stations = {i: row["source"] for i, row in chunks["CAPA"].items() if "source" in row}
+    places = _station_places(chunks, size_x)
 
     _read_towns(chunks, towns, cargo_names, snap, size_x)
     _read_houses(chunks, newgrfs, snap)
     _read_industries(chunks, towns, cargo_names, snap, lang, size_x)
-    _read_stations(chunks, stations, towns, packets, cargo_names, snap, size_x)
+    _read_stations(chunks, stations, towns, packets, cargo_names, snap, size_x, first_stations)
+    _read_links(chunks, stations, packets, cargo_names, snap, places)
     network = routing.Network(size_x, size_y, chunks["MAPT"], chunks["MAPH"], chunks["MAP2"],
                               chunks["M3LO"], chunks["MAP5"], chunks["MAPE"])
     _read_engines(chunks, snap, lang, newgrfs)
-    _read_vehicles(chunks, stations, packets, cargo_names, snap, lang,
-                   _station_places(chunks, size_x), network)
+    _read_vehicles(chunks, stations, packets, cargo_names, snap, lang, places, network)
     _read_finances(chunks, cargo_names, snap)
     _read_subsidies(chunks, cargo_names, snap, size_x)
     _read_infrastructure(chunks, snap, size_x, size_y)
@@ -1500,7 +1557,22 @@ def _station_places(chunks: dict, size_x: int) -> dict[int, tuple[float, float]]
     return places
 
 
-def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot, size_x: int = 0) -> None:
+def _economy_date(chunks: dict) -> int:
+    """The day the game's economy is at, which the link graphs count from."""
+    for row in chunks["DATE"].values():
+        return row.get("economy_date", row.get("date", 0))
+    return 0
+
+
+def _monthly(value: int, graph: dict, today: int) -> int:
+    """What a link graph has added up since it was last compressed, as a
+    month's worth (LinkGraph::Monthly)."""
+    return value * 30 // max(today - graph.get("last_compression", today) + 1, 1)
+
+
+def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot, size_x: int = 0,
+                   first_stations: Optional[dict[int, int]] = None) -> None:
+    graphs, today = chunks["LGRP"], _economy_date(chunks)
     for index, row in chunks["STNN"].items():
         for normal in row.get("normal", ()):
             base = (normal.get("base") or [{}])[0]
@@ -1512,19 +1584,101 @@ def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot, si
                 position=_tile_centre(base.get("xy"), size_x))
             for cargo_id, goods in enumerate(normal.get("goods", ())):
                 waiting = goods.get("cargo.reserved_count", 0)
+                unrouted = transfer = 0
                 for bucket in goods.get("cargo", ()):
                     for ref in bucket.get("second", ()):
-                        waiting += packets.get(ref - 1, 0)
+                        count = packets.get(ref - 1, 0)
+                        waiting += count
+                        if bucket.get("first", _ANY_STATION) == _ANY_STATION:
+                            unrouted += count
+                        if first_stations and first_stations.get(ref - 1, index) != index:
+                            transfer += count
                 if not goods.get("status", 0) & _GES_RATING and not waiting:
                     continue
+                graph = graphs.get(goods.get("link_graph", -1))
+                nodes = graph.get("nodes", ()) if graph else ()
+                node = goods.get("node", -1)
+                supply = None
+                if 0 <= node < len(nodes) and nodes[node].get("station") == index:
+                    supply = _monthly(nodes[node].get("supply", 0), graph, today)
                 station.cargo.append(StationCargo(
                     cargo=cargo_name(cargo_id),
                     waiting=waiting,
                     rating=round(goods.get("rating", 0) * 100 / 255),
                     # Counted in station rating ticks of 2.5 days.
                     days_since_pickup=goods.get("time_since_pickup", 0) * 5 // 2,
+                    unrouted=unrouted,
+                    transfer=transfer if first_stations else None,
+                    supply=supply,
                 ))
             snap.stations.append(station)
+
+
+def _read_links(chunks, names, packets, cargo_name, snap: Snapshot,
+                places: Optional[dict[int, tuple[float, float]]] = None) -> None:
+    """The links of the cargo distribution, as the game's link graph overlay
+    shows them (LinkGraphOverlay::AddLinks), each with what waits for it."""
+    for row in chunks["PATS"].values():
+        snap.distribution = {kind: row[f"linkgraph.distribution_{kind}"] for kind in DISTRIBUTION_SETTINGS
+                             if f"linkgraph.distribution_{kind}" in row}
+    places = places or {}
+    today = _economy_date(chunks)
+    stations = {}
+    for index, row in chunks["STNN"].items():
+        for normal in row.get("normal", ()):
+            stations[index] = normal
+
+    def owner(index: int) -> int:
+        return (stations[index].get("base") or [{}])[0].get("owner", 0xFF)
+
+    links: dict[tuple[int, int, int], Link] = {}
+
+    def link(cargo: int, origin: int, destination: int, linked: bool) -> Link:
+        return links.setdefault((cargo, origin, destination), Link(
+            company=owner(origin), cargo=cargo_name(cargo), origin=names[origin],
+            destination=names[destination], linked=linked,
+            start=places.get(origin), end=places.get(destination)))
+
+    for graph_id, graph in chunks["LGRP"].items():
+        cargo, nodes = graph.get("cargo", 0), graph.get("nodes", ())
+        for number, node in enumerate(nodes):
+            origin = node.get("station", _ANY_STATION)
+            goods = stations.get(origin, {}).get("goods", ())
+            # The station says which graph and node it is; anything else is left over.
+            if cargo >= len(goods) or goods[cargo].get("link_graph") != graph_id \
+                    or goods[cargo].get("node") != number:
+                continue
+            for edge in node.get("edges", ()):
+                # Older savegames keep the edges as a matrix, which is not read.
+                to = edge.get("dest_node", -1)
+                capacity = edge.get("capacity", 0)
+                if not 0 <= to < len(nodes) or to == number or not capacity:
+                    continue
+                destination = nodes[to].get("station", _ANY_STATION)
+                if destination not in stations or destination not in names:
+                    continue
+                found = link(cargo, origin, destination, True)
+                found.capacity = _monthly(capacity, graph, today)
+                found.usage = _monthly(edge.get("usage", 0), graph, today)
+                found.travel_days = edge.get("travel_time_sum", 0) // capacity // _DAY_TICKS
+
+    for origin, normal in stations.items():
+        if origin not in names:
+            continue
+        for cargo, goods in enumerate(normal.get("goods", ())):
+            # What the game plans to send from here by way of each next station.
+            for flow in goods.get("flow", ()):
+                found = links.get((cargo, origin, flow.get("via", _ANY_STATION)))
+                if found is not None:
+                    found.planned += flow.get("share", 0)
+            for bucket in goods.get("cargo", ()):
+                destination = bucket.get("first", _ANY_STATION)
+                count = sum(packets.get(ref - 1, 0) for ref in bucket.get("second", ()))
+                if not count or destination == origin or destination not in stations \
+                        or destination not in names:
+                    continue
+                link(cargo, origin, destination, False).waiting += count
+    snap.links = list(links.values())
 
 
 def _route_name(order_list: Optional[dict], stations: dict[int, str],
@@ -1553,6 +1707,19 @@ def _route_stops(order_list: Optional[dict]) -> list[int]:
     if not any(kind == _OT_GOTO_STATION for kind, _ in kinds):
         return [dest for kind, dest in kinds if kind == _OT_IMPLICIT]
     return [dest for kind, dest in kinds if kind in (_OT_GOTO_STATION, _OT_GOTO_WAYPOINT)]
+
+
+def _add_hops(line: Line, order_list: Optional[dict], names: dict[int, str]) -> None:
+    """Add to ``line`` from which station to which its vehicles carry cargo:
+    each stop of the orders with the next one, the last with the first."""
+    orders = (order_list or {}).get("orders", ())
+    kinds = [(o.get("type", 0) & 0xF, o.get("dest", 0)) for o in orders]
+    wanted = _OT_GOTO_STATION if any(kind == _OT_GOTO_STATION for kind, _ in kinds) else _OT_IMPLICIT
+    stops = [dest for kind, dest in kinds if kind == wanted and dest in names]
+    for origin, destination in zip(stops, stops[1:] + stops[:1]):
+        hop = (names[origin], names[destination])
+        if origin != destination and hop not in line.hops:
+            line.hops.append(hop)
 
 
 #: What the vehicles of a line travel on, where that can be followed on the
@@ -1680,6 +1847,7 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
             line.vehicles.append(v)
             _add_legs(line, drawn.setdefault(key, set()), _route_stops(order_list), stations,
                       places or {}, network)
+            _add_hops(line, order_list, stations)
     snap.lines = list(lines.values())
 
 
@@ -2004,6 +2172,31 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
                 f"openttd_line_path,{tags},piece={number:04d} "
                 f"{health},from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f}{suffix}")
 
+    # Hops need no map: they tie a line to the links of the cargo distribution.
+    for line in snap.lines:
+        cargoes = {v.cargo for v in line.vehicles}
+        cargo = cargoes.pop() if len(cargoes) == 1 else "Mixed"
+        for origin, destination in line.hops:
+            out.append(
+                f"openttd_line_hop,{company_tags(line.company)},vehicle_type={line.type},"
+                f"line={_tag(line.name)},cargo={_tag(cargo)},origin={_tag(origin)},"
+                f"destination={_tag(destination)} vehicles={len(line.vehicles)}i{suffix}")
+
+    for link in snap.links:
+        fields = (f"capacity={link.capacity}i,usage={link.usage}i,planned={link.planned}i,"
+                  f"waiting={link.waiting}i,travel_days={link.travel_days}i,linked={int(link.linked)}i")
+        if snap.projection is not None and link.start is not None and link.end is not None:
+            place = snap.projection.lonlat
+            (lon, lat), (lon2, lat2) = place(*link.start), place(*link.end)
+            # The dot that tells about the link sits a third of the way along,
+            # so that the one of the way back does not cover it.
+            dot = place(*((2 * a + b) / 3 for a, b in zip(link.start, link.end)))
+            fields += (f",from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f},"
+                       f"lon={dot[0]:.5f},lat={dot[1]:.5f}")
+        out.append(
+            f"openttd_link,{company_tags(link.company)},cargo={_tag(link.cargo)},"
+            f"origin={_tag(link.origin)},destination={_tag(link.destination)} {fields}{suffix}")
+
     for station in snap.stations:
         if not station.cargo:
             continue
@@ -2012,10 +2205,13 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
         tags = (f"{company_tags(station.company)},station={_tag(station.name)},"
                 f"facilities={'+'.join(station.facilities) or 'none'},town={_tag(station.town)}")
         for c in station.cargo:
+            more = "".join(f",{name}={value}i" for name, value in (
+                ("transfer", c.transfer), ("supply", c.supply)) if value is not None)
             out.append(
                 f"openttd_station_cargo,{tags},cargo={_tag(c.cargo)} "
                 f"waiting={c.waiting}i,rating={c.rating}i,"
-                f"days_since_pickup={c.days_since_pickup}i{where(station.position)}{suffix}")
+                f"days_since_pickup={c.days_since_pickup}i,unrouted={c.unrouted}i{more}"
+                f"{where(station.position)}{suffix}")
         out.append(
             f"openttd_station,{tags} "
             f"waiting={sum(c.waiting for c in station.cargo)}i,"
@@ -2105,7 +2301,10 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
         f"stations={len(snap.stations)}i,towns={len(snap.towns)}i,"
         f"industries={len(snap.industries)}i,"
         f"towns_named={int(snap.towns_named)}i,"
-        f"houses={snap.houses}i,houses_known={int(snap.houses_known)}i{suffix}")
+        f"houses={snap.houses}i,houses_known={int(snap.houses_known)}i,"
+        f"links={sum(1 for link in snap.links if link.linked)}i"
+        + "".join(f",distribution_{kind}={value}i" for kind, value in snap.distribution.items())
+        + suffix)
     return out
 
 

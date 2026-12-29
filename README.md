@@ -286,6 +286,15 @@ infrastructure window. What they cost a month is worked out with the game's form
 the price level of the savegame; see `openttd_infrastructure` below for what that leaves
 out.
 
+**Where cargo goes next** is the game's cargo distribution (the settings under
+*Environment → Cargo distribution*). The game keeps a *link graph* for every cargo: a link
+leads from a station to the next one a vehicle stops at, and the game adds up what the
+vehicles on it could carry and what they did carry. With a distribution other than manual
+it also plans how much cargo to send over every link, and cargo at a station then waits
+for one particular next station. The bridge reports the links with the numbers the game's
+own link graph overlay shows, and how much waits for each. It reads the link graphs that
+are in use; the copies the game is still calculating on are left alone.
+
 Tested with OpenTTD 16.0. Savegames of OpenTTD 12 and later use the same self-describing
 format and are read as far as their fields match: industry acceptance needs OpenTTD 14,
 and the amounts delivered to towns and industries exist only in recent versions; older
@@ -405,6 +414,9 @@ consists of, out of `train`, `lorry`, `bus`, `airport` and `dock`, joined with `
 | `waiting` | Units waiting at the station. |
 | `rating` | Station rating for this cargo in percent. |
 | `days_since_pickup` | Days since a vehicle last loaded this cargo. |
+| `unrouted` | The part of `waiting` that goes to "any station": the game has planned no way for it, and the next vehicle of any line takes it. With manual distribution that is all of it. |
+| `transfer` | The part of `waiting` that was first loaded at another station and changes vehicles here. Missing for a savegame that does not say where cargo came from. |
+| `supply` | Units that arrive at the station in a month to be carried away, as the game's link graph counts them. Missing while the station is in no link graph. |
 
 `openttd_station`, tagged with `station`, `town` and `facilities`: `waiting` (all cargo together),
 `cargo_types`, `rating_min` and `rating_avg`.
@@ -463,6 +475,14 @@ tags of `openttd_line` and `origin` and `destination`, the names of the two stop
 | `lon`, `lat` | The point half way along the leg, where the map puts the dot that tells about it. |
 | `vehicles`, `profit_this_year`, `profit_last_year`, `vehicles_losing`, `oldest_vehicle_days` | The same as in `openttd_line`, repeated on every leg so that it can be coloured by them. |
 
+`openttd_line_hop` says from which station to which a line carries cargo: one point for
+every stop in the line's orders together with the stop that follows it, the last one
+with the first. Unlike a leg it has a direction, so a line that goes there and back has
+two, and it skips the waypoints on the way. That makes a hop the same thing as a link
+of the cargo distribution (`openttd_link` below), and it is written without a map too.
+It has the tags of `openttd_line` and `origin` and `destination`, and the field
+`vehicles`, the number of vehicles of the line.
+
 `openttd_line_path` has the way itself, in straight pieces: one point for every piece,
 with the tags of `openttd_line` and `piece`, a number within the line. A train's way
 follows the rails and a road vehicle's the roads, over bridges, through tunnels and
@@ -505,6 +525,27 @@ once one has. An awarded subsidy also carries `company_id` and
 | `from_lon`, `from_lat`, `to_lon`, `to_lat` | Floats: the two places on the picture of the map, where `openttd_town` and `openttd_industry_cargo` put them. Only with a map. |
 | `lon`, `lat` | Floats: the point half way between them. |
 
+`openttd_link`, one point for every link of the game's link graphs: one cargo from a
+station to the next one a vehicle stops at. It is tagged with `cargo`, `origin` and
+`destination` (the names of the two stations) and the company of the station it starts
+at. Cargo that waits for a next station the game has no link to any more gets a point as
+well, with `linked` 0. The amounts are per month, scaled the way the game's link graph
+overlay scales them.
+
+| Field | Description |
+| --- | --- |
+| `capacity` | What the vehicles that travelled the link could have carried in a month. |
+| `usage` | What they did carry. |
+| `planned` | What the game plans to send over the link. `0` with manual distribution, which plans nothing. It can be far more than `capacity`: the game hands out all the cargo there is, whether it fits or not. |
+| `waiting` | Units that wait at `origin` for exactly this link. |
+| `travel_days` | How long the vehicles take from one station to the other, in days. |
+| `linked` | `1` if the game has the link, `0` if cargo only still waits for it. |
+| `from_lon`, `from_lat`, `to_lon`, `to_lat` | Floats: the two stations on the picture of the map. Only with a map in the savegame. |
+| `lon`, `lat` | Floats: the point a third of the way along, for the dot that tells about the link, clear of the dot of the link back. |
+
+The game colours a link by the larger of `usage` and `planned`, divided by `capacity`;
+the dashboards call that its load.
+
 `openttd_infrastructure`, one point for every line of a company's infrastructure window
 that is not empty. It is tagged with `kind` and `type`:
 
@@ -531,8 +572,12 @@ which a NewGRF can change.
 `openttd_savegame`, one point per savegame read: `save_version`, `game_date`, `paused`,
 `file_size` (bytes), `parse_ms` (time the bridge took to read it), the number of
 `vehicles`, `lines`, `stations`, `towns`, `industries` and `houses` (house tiles),
-`towns_named` (`0` if some town names could not be rebuilt) and `houses_known` (`0` if
-some houses come from a NewGRF that was not found).
+`towns_named` (`0` if some town names could not be rebuilt), `houses_known` (`0` if
+some houses come from a NewGRF that was not found) and `links`, the number of links in
+the game's link graphs. Where the savegame has the settings, `distribution_pax`,
+`distribution_mail`, `distribution_armoured` and `distribution_default` say how the game
+hands out passengers, mail, valuables and everything else: `0` manually, `1`
+asymmetrically, `2` symmetrically.
 
 Stations that belong to no company, such as oil rigs, are reported under the company
 name `Neutral`.
