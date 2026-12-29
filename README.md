@@ -491,13 +491,16 @@ industry type of the town takes:
 `openttd_subsidy`, one point for every subsidy the game has open. It is tagged with
 `cargo`; `origin` and `destination`, the names of the town or industry at each end,
 written as `openttd_town` and `openttd_industry_cargo` write them; `origin_kind` and
-`destination_kind` (`town` or `industry`); and `state`: `offered` while any company can
-still win it, `awarded` once one has. An awarded subsidy also carries `company_id` and
+`destination_kind` (`town` or `industry`); `origin_town` and `destination_town`, the
+town at each end: the place itself, or the town an industry belongs to, as `openttd_station`
+has it in `town`; and `state`: `offered` while any company can still win it, `awarded`
+once one has. An awarded subsidy also carries `company_id` and
 `company_name` of the company that won it; an offered one has neither.
 
 | Field | Description |
 | --- | --- |
 | `months_left` | Months until the offer lapses, or until an awarded subsidy ends. |
+| `multiplier` | Float: how many times the usual payment a delivery under a subsidy earns (1.5, 2, 3 or 4), from the game's subsidy multiplier setting. The same on every point. |
 | `distance` | Tiles between the two places, east-west plus north-south, measured as the game does when it picks them: from the centre of a town and the northern corner of an industry. Only with a map in the savegame. |
 | `from_lon`, `from_lat`, `to_lon`, `to_lat` | Floats: the two places on the picture of the map, where `openttd_town` and `openttd_industry_cargo` put them. Only with a map. |
 | `lon`, `lat` | Floats: the point half way between them. |

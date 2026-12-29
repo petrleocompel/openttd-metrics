@@ -1073,6 +1073,8 @@ class Industry:
     type: str
     cargo: list[Production] = field(default_factory=list)
     position: Optional[tuple[float, float]] = None
+    #: The town it belongs to, the one in its name.
+    town: str = ""
 
 
 @dataclass
@@ -1088,6 +1090,11 @@ class Subsidy:
     months_left: int
     #: The company it was awarded to; ``None`` while it is only offered.
     company: Optional[int] = None
+    #: The town at each end: the place itself, or the town an industry belongs to.
+    origin_town: str = ""
+    destination_town: str = ""
+    #: How many times the usual payment a delivery under it earns.
+    multiplier: Optional[float] = None
     #: Tiles from one place to the other, east-west plus north-south as the game measures it.
     distance: Optional[int] = None
     start: Optional[tuple[float, float]] = None
@@ -1433,6 +1440,7 @@ def _read_industries(chunks, towns, cargo_name, snap: Snapshot, lang: Language =
             index=index,
             name=lang.industry_name(town, type_name),
             type=type_name,
+            town=town,
             cargo=_production(row.get("produced", ()), cargo_name),
             position=_tile_centre(row.get("location.tile"), size_x,
                                   row.get("location.w", 1), row.get("location.h", 1)),
@@ -1757,11 +1765,16 @@ def _read_engines(chunks, snap: Snapshot, lang: Language = LANGUAGES["en"],
 
 #: SourceType of the two ends of a subsidy (source_type.h).
 _SUBSIDY_PLACES = {0: "industry", 1: "town"}
+#: The subsidy multiplier setting: what a delivery under a subsidy pays, times the usual.
+_SUBSIDY_MULTIPLIERS = (1.5, 2.0, 3.0, 4.0)
 
 
 def _read_subsidies(chunks, cargo_name, snap: Snapshot, size_x: int = 0) -> None:
     places = {"town": ({t.index: t for t in snap.towns}, chunks["CITY"], "xy"),
               "industry": ({i.index: i for i in snap.industries}, chunks["INDY"], "location.tile")}
+    setting = next(iter(chunks["PATS"].values()), {}).get("difficulty.subsidy_multiplier")
+    multiplier = (_SUBSIDY_MULTIPLIERS[setting]
+                  if setting is not None and 0 <= setting < len(_SUBSIDY_MULTIPLIERS) else None)
     for row in chunks["SUBS"].values():
         ends = []
         for end in ("src", "dst"):
@@ -1778,6 +1791,9 @@ def _read_subsidies(chunks, cargo_name, snap: Snapshot, size_x: int = 0) -> None
             origin=origin.name, origin_kind=origin_kind,
             destination=destination.name, destination_kind=destination_kind,
             months_left=row.get("remaining", 0),
+            origin_town=origin.name if origin_kind == "town" else origin.town,
+            destination_town=destination.name if destination_kind == "town" else destination.town,
+            multiplier=multiplier,
             start=origin.position, end=destination.position)
         if row.get("awarded", 0xFF) < _MAX_COMPANIES:
             subsidy.company = row["awarded"]
@@ -2055,6 +2071,8 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
     for subsidy in snap.subsidies:
         awarded = subsidy.company is not None
         fields = f"months_left={subsidy.months_left}i"
+        if subsidy.multiplier is not None:
+            fields += f",multiplier={subsidy.multiplier}"
         if subsidy.distance is not None:
             fields += f",distance={subsidy.distance}i"
         if snap.projection is not None and subsidy.start is not None and subsidy.end is not None:
@@ -2063,12 +2081,15 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
             middle = place((subsidy.start[0] + subsidy.end[0]) / 2, (subsidy.start[1] + subsidy.end[1]) / 2)
             fields += (f",from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f},"
                        f"lon={middle[0]:.5f},lat={middle[1]:.5f}")
+        # An industry of a game that names its industries without a town has none.
+        towns = "".join(f"{end}_town={_tag(town)}," for end, town in (
+            ("origin", subsidy.origin_town), ("destination", subsidy.destination_town)) if town)
         out.append(
             f"openttd_subsidy,{company_tags(subsidy.company) if awarded else game},"
             f"cargo={_tag(subsidy.cargo)},origin={_tag(subsidy.origin)},"
             f"destination={_tag(subsidy.destination)},origin_kind={subsidy.origin_kind},"
             f"destination_kind={subsidy.destination_kind},"
-            f"state={'awarded' if awarded else 'offered'} {fields}{suffix}")
+            f"{towns}state={'awarded' if awarded else 'offered'} {fields}{suffix}")
 
     for built in snap.infrastructure:
         monthly_cost = f",monthly_cost={built.monthly_cost}i" if built.monthly_cost is not None else ""

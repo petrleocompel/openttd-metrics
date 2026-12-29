@@ -953,11 +953,15 @@ PLACED_INDY = INDY + [("location.tile", "u32"), ("location.w", "u8"), ("location
 INDUSTRY, TOWN = 0, 1
 
 
-def subsidy_save(size: int = 64) -> bytes:
+def subsidy_save(size: int = 64, multiplier: Optional[int] = None) -> bytes:
     chunks = [table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}})] if size else []
+    settings, values = PATS, {"game_creation.landscape": 0}
+    if multiplier is not None:
+        settings = PATS + [("difficulty.subsidy_multiplier", "u8")]
+        values["difficulty.subsidy_multiplier"] = multiplier
     return savegame(
         *chunks,
-        table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
+        table("PATS", settings, {0: values}),
         table("CITY", PLACED_CITY, {0: {"name": "Alpha", "xy": 10 * size + 20},
                                     2: {"name": "Gamma", "xy": 50 * size + 8}}),
         table("INDY", PLACED_INDY, {
@@ -984,28 +988,42 @@ def test_subsidies(tmp_path):
     offered, awarded = snap.subsidies
     assert offered == sg.Subsidy(
         cargo="Passengers", origin="Alpha", origin_kind="town", destination="Gamma", destination_kind="town",
-        months_left=9, company=None, distance=12 + 40, start=(20.5, 10.5), end=(8.5, 50.5))
+        months_left=9, company=None, origin_town="Alpha", destination_town="Gamma",
+        distance=12 + 40, start=(20.5, 10.5), end=(8.5, 50.5))
     # An industry is measured from its northern corner, and shown at its middle.
     assert awarded == sg.Subsidy(
         cargo="Coal", origin="Gamma Coal Mine", origin_kind="industry", destination="Alpha",
-        destination_kind="town", months_left=23, company=1, distance=20 + 20, start=(42.0, 31.5), end=(20.5, 10.5))
+        destination_kind="town", months_left=23, company=1, origin_town="Gamma", destination_town="Alpha",
+        distance=20 + 20, start=(42.0, 31.5), end=(20.5, 10.5))
 
     place = snap.projection.lonlat
     lines = [l for l in sg.snapshot_to_lines(snap, "my game", "5") if l.startswith("openttd_subsidy,")]
     (lon, lat), (lon2, lat2), (mid_lon, mid_lat) = place(20.5, 10.5), place(8.5, 50.5), place(14.5, 30.5)
     assert lines[0] == (
         "openttd_subsidy,game=my\\ game,cargo=Passengers,origin=Alpha,destination=Gamma,origin_kind=town,"
-        "destination_kind=town,state=offered months_left=9i,distance=52i,"
+        "destination_kind=town,origin_town=Alpha,destination_town=Gamma,state=offered months_left=9i,distance=52i,"
         f"from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f},"
         f"lon={mid_lon:.5f},lat={mid_lat:.5f} 5")
     assert lines[1].startswith(
         "openttd_subsidy,game=my\\ game,company_id=1,company_name=Boats\\ \\=\\ Us,cargo=Coal,"
         "origin=Gamma\\ Coal\\ Mine,destination=Alpha,origin_kind=industry,destination_kind=town,"
-        "state=awarded months_left=23i,distance=40i,from_lon=")
+        "origin_town=Gamma,destination_town=Alpha,state=awarded months_left=23i,distance=40i,from_lon=")
     assert len(lines) == 2
 
     czech = sg.parse_snapshot(path, language="cs")
     assert czech.subsidies[1].origin == "Uhelný důl Gamma"      # as openttd_industry_cargo names it
+    assert czech.subsidies[1].origin_town == "Gamma"
+
+
+@pytest.mark.parametrize("setting, pays", [(0, "1.5"), (1, "2.0"), (3, "4.0"), (9, None)])
+def test_subsidy_multiplier(tmp_path, setting, pays):
+    """What a subsidy pays is a setting of the game, written with every subsidy."""
+    path = tmp_path / "a.sav"
+    path.write_bytes(subsidy_save(multiplier=setting))
+    snap = sg.parse_snapshot(path)
+    assert {s.multiplier for s in snap.subsidies} == {float(pays) if pays else None}
+    fields = [l.rsplit(" ", 2)[1] for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_subsidy,")]
+    assert all((f"multiplier={pays}," in f) == bool(pays) for f in fields) and len(fields) == 2
 
 
 def test_subsidies_of_a_save_without_a_map(tmp_path):
