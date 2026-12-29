@@ -6,7 +6,8 @@ spends its money on - lives only inside the game state. OpenTTD writes
 that state to disk on every autosave, in a self-describing table format,
 so this module reads the newest savegame and turns it into metrics.
 What a town accepts is not stored at all; it is added up from the house
-tiles of the map, the way the game does it for a station.
+tiles of the map, the way the game does it for a station. What a company
+has built is not stored either, and is counted from the map as well.
 
 Nothing is ever written to the savegame or its directory.
 
@@ -17,6 +18,7 @@ not have are reported as zero.
 
 from __future__ import annotations
 
+import datetime
 import logging
 import lzma
 import os
@@ -30,6 +32,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+import engines
+import infrastructure
 import routing
 import worldmap
 
@@ -643,6 +647,7 @@ _OT_IMPLICIT = 8
 
 _DEFAULT_GROUP_MIN = 0xFFFD  # ALL_GROUP, DEFAULT_GROUP, INVALID_GROUP
 
+_FACIL_AIRPORT = 1 << 3
 _FACIL_WAYPOINT = 1 << 7
 #: What a station consists of (StationFacility in station_type.h): bit -> tag word.
 STATION_FACILITIES = ((1 << 0, "train"), (1 << 1, "lorry"), (1 << 2, "bus"),
@@ -696,6 +701,9 @@ class Language:
     industry: str
     #: English industry type -> the type as it is written in an industry's name.
     industry_types: dict[str, str] = field(default_factory=dict)
+    #: Vehicle type -> the names of the models built into the game, by their number.
+    models: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    model: str = "Model #{index}"   # a model of a vehicle NewGRF, whose name is not in the savegame
 
     def industry_name(self, town: str, type_name: str) -> str:
         return self.industry.format(town=town, type=self.industry_types.get(type_name, type_name)).strip()
@@ -706,12 +714,14 @@ LANGUAGES = {
         station_names=_STATION_NAMES, station="Station #{index}",
         waypoint="{town} Waypoint #{index}", waypoint_no_town="Waypoint #{index}", town="Town #{index}",
         vehicles={0: "Train #{unit}", 1: "Road Vehicle #{unit}", 2: "Ship #{unit}", 3: "Aircraft #{unit}"},
-        group="Group {number}", no_orders="No orders", industry="{town} {type}"),
+        group="Group {number}", no_orders="No orders", industry="{town} {type}",
+        models=engines.NAMES["en"]),
     "cs": Language(
         station_names=_STATION_NAMES_CS, station="Stanice č. {index}",
         waypoint="Směrování {town} č. {index}", waypoint_no_town="Směrování č. {index}", town="Město č. {index}",
         vehicles={0: "Vlak #{unit}", 1: "Silniční vozidlo #{unit}", 2: "Loď #{unit}", 3: "Letadlo #{unit}"},
         group="Skupina {number}", no_orders="Bez příkazů", industry="{type} {town}",
+        models=engines.NAMES["cs"],
         industry_types={
             "Coal Mine": "Uhelný důl", "Power Station": "Elektrárna", "Sawmill": "Pila", "Forest": "Les",
             "Oil Refinery": "Rafinerie", "Oil Rig": "Ropná plošina", "Factory": "Továrna",
@@ -821,6 +831,26 @@ class Vehicle:
     broken_down: bool = False
     #: Where it is, in tiles from the top corner of the map.
     position: Optional[tuple[float, float]] = None
+    #: Its model, for a train that of the engine in front: the number the game
+    #: keeps it under and its name. Both are missing in a savegame without models.
+    engine: Optional[int] = None
+    model: str = ""
+
+
+@dataclass
+class Engine:
+    """A vehicle model, as the game keeps it for all companies alike."""
+    index: int
+    type: str            # train, road, ship, aircraft
+    name: str
+    reliability: int     # percent, what a vehicle built now starts with
+    reliability_max: int
+    intro_year: int
+    #: 0 while it is new and its reliability rises, 1 at its best, 2 once it
+    #: falls again (CalcEngineReliability in engine.cpp).
+    phase: int
+    #: One bit per company that can buy it.
+    companies: int = 0
 
 
 @dataclass(frozen=True)
@@ -926,6 +956,38 @@ class Industry:
 
 
 @dataclass
+class Subsidy:
+    """An offer to pay more for carrying a cargo from one place to another, or
+    the award of it to the company that did so first."""
+    cargo: str
+    origin: str
+    origin_kind: str          # town or industry
+    destination: str
+    destination_kind: str
+    #: Until the offer lapses, or for an awarded one until it ends.
+    months_left: int
+    #: The company it was awarded to; ``None`` while it is only offered.
+    company: Optional[int] = None
+    #: Tiles from one place to the other, east-west plus north-south as the game measures it.
+    distance: Optional[int] = None
+    start: Optional[tuple[float, float]] = None
+    end: Optional[tuple[float, float]] = None
+
+
+@dataclass
+class Infrastructure:
+    """One line of a company's infrastructure window."""
+    company: int
+    kind: str                 # rail, road, tram, signals, canals, stations, airports
+    #: The rail or road type; for the other kinds the kind again.
+    type: str
+    pieces: int
+    #: Pounds a month; 0 while the game does not charge for infrastructure,
+    #: ``None`` where the price of this type is not known.
+    monthly_cost: Optional[int] = 0
+
+
+@dataclass
 class Snapshot:
     version: int
     game_days: int = 0
@@ -938,6 +1000,10 @@ class Snapshot:
     lines: list[Line] = field(default_factory=list)
     stations: list[Station] = field(default_factory=list)
     finances: list[CompanyFinances] = field(default_factory=list)
+    #: The vehicle models of the game by their number; empty for a savegame without them.
+    engines: dict[int, Engine] = field(default_factory=dict)
+    subsidies: list[Subsidy] = field(default_factory=list)
+    infrastructure: list[Infrastructure] = field(default_factory=list)
     towns_named: bool = True
     #: House tiles on the map, and whether all of them are of a known kind.
     houses: int = 0
@@ -949,17 +1015,20 @@ class Snapshot:
 
 
 _WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "HIDS", "MAPS", "CITY", "INDY", "STNN",
-                  "CAPA", "VEHS", "ORDL", "GRPS", "PLYR")
-# Tile type, m2 (the town of a house), m3, m4 and m8 (the house id); the
-# height and m5 are only used to draw the map.
-_MAP_CHUNKS = ("MAPT", "MAPH", "MAP2", "M3LO", "M3HI", "MAP5", "MAPE", "MAP8")
+                  "CAPA", "VEHS", "ORDL", "GRPS", "PLYR", "SUBS", "ENGN", "EIDS", "ECMY",
+                  "RAIL", "ROTT")
+# Tile type, height and the eight bytes of a tile, m1 to m8 (MAPO is m1, M3LO
+# m3, M3HI m4, MAPE m6). Houses, the picture of the map, the routes and the
+# infrastructure each read some of them.
+_MAP_CHUNKS = ("MAPT", "MAPH", "MAPO", "MAP2", "M3LO", "M3HI", "MAP5", "MAPE", "MAP7", "MAP8")
 
 
 def parse_snapshot(path: str | os.PathLike,
                    newgrfs: Optional[NewGrfCache] = None,
                    language: str = "en") -> Snapshot:
-    """Read a savegame and extract vehicles, lines, stations, towns and finances.
-    ``language`` is the language the game's own names are written in."""
+    """Read a savegame and extract vehicles, lines, stations, towns, finances,
+    subsidies and infrastructure. ``language`` is the language the game's own
+    names are written in."""
     lang = LANGUAGES[language]
     version, data = read_savegame(path)
     chunks = read_chunks(data, _WANTED_CHUNKS, _MAP_CHUNKS)
@@ -990,9 +1059,12 @@ def parse_snapshot(path: str | os.PathLike,
     _read_stations(chunks, stations, towns, packets, cargo_names, snap, size_x)
     network = routing.Network(size_x, size_y, chunks["MAPT"], chunks["MAPH"], chunks["MAP2"],
                               chunks["M3LO"], chunks["MAP5"], chunks["MAPE"])
+    _read_engines(chunks, snap, lang)
     _read_vehicles(chunks, stations, packets, cargo_names, snap, lang,
                    _station_places(chunks, size_x), network)
     _read_finances(chunks, cargo_names, snap)
+    _read_subsidies(chunks, cargo_names, snap, size_x)
+    _read_infrastructure(chunks, snap, size_x, size_y)
     return snap
 
 
@@ -1456,6 +1528,9 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
         )
         if "x_pos" in common and "y_pos" in common:
             vehicle.position = (common["x_pos"] / _TILE_SIZE, common["y_pos"] / _TILE_SIZE)
+        engine = snap.engines.get(common.get("engine_type", -1))
+        if engine is not None:
+            vehicle.engine, vehicle.model = engine.index, engine.name
         snap.vehicles.append(vehicle)
         by_list.setdefault((owner, vtype, order_ref), []).append(vehicle)
 
@@ -1495,6 +1570,167 @@ def _read_finances(chunks, cargo_name, snap: Snapshot) -> None:
         snap.finances.append(finances)
 
 
+_DAYS_PER_400_YEARS = 146097
+#: The GRF id of a model no NewGRF has touched (INVALID_GRFID).
+_NO_GRF = 0xFFFFFFFF
+
+
+def _year(days: int) -> int:
+    """The year of a game date, which counts days from 1 January of year 0."""
+    cycles, days = divmod(days, _DAYS_PER_400_YEARS)
+    # Python's calendar starts at year 1; year 400 has the days of year 0.
+    return datetime.date.fromordinal(days - 365 + _DAYS_PER_400_YEARS).year - 400 + 400 * cycles
+
+
+def _percent(reliability: int) -> int:
+    """Reliability is kept as a fraction of 65536."""
+    return round(reliability * 100 / 65536)
+
+
+def _read_engines(chunks, snap: Snapshot, lang: Language = LANGUAGES["en"]) -> None:
+    """The vehicle models: ENGN has how each one ages, EIDS what it is."""
+    never_expire = any(row.get("vehicle.never_expire_vehicles", 0) for row in chunks["PATS"].values())
+    for index, row in chunks["ENGN"].items():
+        identity = chunks["EIDS"].get(index)
+        vtype = VEHICLE_TYPES.get(identity.get("type")) if identity else None
+        if vtype is None:
+            continue
+        name = row.get("name", "")
+        if not name:
+            # The game names its own models; a NewGRF's names are in the NewGRF.
+            built_in = lang.models.get(vtype, ())
+            number = identity.get("internal_id", 0)
+            if identity.get("grfid", _NO_GRF) == _NO_GRF and number < len(built_in):
+                name = built_in[number]
+            else:
+                name = lang.model.format(index=index)
+        age = row.get("age", 0)
+        rising = row.get("duration_phase_1", 0)
+        best = row.get("reliability_max", 0)
+        if age < rising:
+            phase = 0
+        elif (age - rising < row.get("duration_phase_2", 0) or never_expire
+              or row.get("reliability", 0) == best):   # a wagon, or a model that never ages
+            phase = 1
+        else:
+            phase = 2
+        snap.engines[index] = Engine(
+            index=index, type=vtype, name=name,
+            reliability=_percent(row.get("reliability", 0)), reliability_max=_percent(best),
+            intro_year=_year(row.get("intro_date", 0)), phase=phase,
+            companies=row.get("company_avail", 0))
+
+
+#: SourceType of the two ends of a subsidy (source_type.h).
+_SUBSIDY_PLACES = {0: "industry", 1: "town"}
+
+
+def _read_subsidies(chunks, cargo_name, snap: Snapshot, size_x: int = 0) -> None:
+    places = {"town": ({t.index: t for t in snap.towns}, chunks["CITY"], "xy"),
+              "industry": ({i.index: i for i in snap.industries}, chunks["INDY"], "location.tile")}
+    for row in chunks["SUBS"].values():
+        ends = []
+        for end in ("src", "dst"):
+            kind = _SUBSIDY_PLACES.get(row.get(end + "_type"))
+            known, rows, tile = places.get(kind, ({}, {}, ""))
+            place = known.get(row.get(end, -1))
+            if place is not None:
+                ends.append((kind, place, rows[place.index].get(tile)))
+        if len(ends) != 2:
+            continue   # an end that is not on the map any more
+        (origin_kind, origin, origin_tile), (destination_kind, destination, destination_tile) = ends
+        subsidy = Subsidy(
+            cargo=cargo_name(row.get("cargo_type", 0)),
+            origin=origin.name, origin_kind=origin_kind,
+            destination=destination.name, destination_kind=destination_kind,
+            months_left=row.get("remaining", 0),
+            start=origin.position, end=destination.position)
+        if row.get("awarded", 0xFF) < _MAX_COMPANIES:
+            subsidy.company = row["awarded"]
+        if size_x and origin_tile is not None and destination_tile is not None:
+            # From the centre of a town and the northern corner of an industry, as the game does.
+            subsidy.distance = (abs(origin_tile % size_x - destination_tile % size_x)
+                                + abs(origin_tile // size_x - destination_tile // size_x))
+        snap.subsidies.append(subsidy)
+
+
+def _label(value: int) -> str:
+    """The four letters of a rail or road type label."""
+    return value.to_bytes(4, "little").decode("latin-1")
+
+
+def _read_infrastructure(chunks, snap: Snapshot, size_x: int, size_y: int) -> None:
+    """Count what every company has built and what the game charges for it."""
+    counts = infrastructure.count(size_x, size_y, chunks["MAPT"], chunks["MAPH"], chunks["MAPO"],
+                                  chunks["M3LO"], chunks["M3HI"], chunks["MAP5"], chunks["MAPE"],
+                                  chunks["MAP7"], chunks["MAP8"])
+    if counts is None:
+        log.debug("No usable map in this savegame; infrastructure is skipped")
+        return
+
+    settings = next(iter(chunks["PATS"].values()), {})
+    charged = bool(settings.get("economy.infrastructure_maintenance", 0))
+    inflation = next((row.get("inflation_prices") for row in chunks["ECMY"].values()), None)
+    # Without the price level there is nothing to multiply.
+    price = (infrastructure.prices(settings.get("difficulty.vehicle_costs", 0), inflation)
+             if charged and inflation is not None else None)
+
+    def cost(formula, *args) -> Optional[int]:
+        if not charged:
+            return 0
+        if price is None or None in args:
+            return None
+        return formula(price, *args)
+
+    rail_types = {i: _label(row.get("label", 0)) for i, row in chunks["RAIL"].items() if row.get("label")}
+    if not chunks["RAIL"]:
+        rail_types = dict(enumerate(infrastructure.DEFAULT_RAIL_LABELS))
+    road_types = {i: (_label(row.get("label", 0)), bool(row.get("subtype", 0)))
+                  for i, row in chunks["ROTT"].items() if row.get("label")}
+    if not chunks["ROTT"]:
+        road_types = dict(enumerate(infrastructure.DEFAULT_ROAD_LABELS))
+
+    # An airport is a station, and its upkeep depends on what kind it is.
+    airports: dict[int, list] = {}
+    for row in chunks["STNN"].values():
+        for normal in row.get("normal", ()):
+            owner = (normal.get("base") or [{}])[0].get("owner", 0xFF)
+            if row.get("facilities", 0) & _FACIL_AIRPORT and owner < _MAX_COMPANIES:
+                kind = normal.get("airport.type", -1)
+                airports.setdefault(owner, []).append(
+                    infrastructure.AIRPORT_FACTORS[kind]
+                    if 0 <= kind < len(infrastructure.AIRPORT_FACTORS) else None)
+
+    for company in sorted(set(counts) | set(airports)):
+        built = counts.get(company) or infrastructure.Counts()
+        out = []
+        all_rail = sum(built.rail.values())
+        for rail_type, pieces in sorted(built.rail.items()):
+            label = rail_types.get(rail_type, "")
+            name, factor = infrastructure.RAIL_TYPES.get(label, (f"Rail type {label or rail_type}", None))
+            out.append(("rail", name, pieces, cost(infrastructure.rail_cost, factor, pieces, all_rail)))
+        out.append(("signals", "signals", built.signals, cost(infrastructure.signal_cost, built.signals)))
+        # Road and tram track are two sums: each makes its own pieces dearer.
+        trams = {road_type for road_type in built.road if road_types.get(road_type, ("", False))[1]}
+        for kind, wanted in (("road", False), ("tram", True)):
+            total = sum(pieces for road_type, pieces in built.road.items() if (road_type in trams) == wanted)
+            for road_type, pieces in sorted(built.road.items()):
+                if (road_type in trams) != wanted:
+                    continue
+                label = road_types.get(road_type, ("", False))[0]
+                name, factor = infrastructure.ROAD_TYPES.get(
+                    (label, wanted), (f"Road type {label or road_type}", None))
+                out.append((kind, name, pieces, cost(infrastructure.road_cost, factor, pieces, total)))
+        out.append(("canals", "canals", built.water, cost(infrastructure.canal_cost, built.water)))
+        out.append(("stations", "stations", built.stations,
+                    cost(infrastructure.station_cost, built.stations)))
+        factors = airports.get(company, [])
+        out.append(("airports", "airports", len(factors),
+                    cost(infrastructure.airport_cost, None if None in factors else factors)))
+        snap.infrastructure.extend(Infrastructure(company, kind, name, pieces, monthly_cost)
+                                   for kind, name, pieces, monthly_cost in out if pieces)
+
+
 # ---------------------------------------------------------------------------
 # InfluxDB line protocol
 # ---------------------------------------------------------------------------
@@ -1504,6 +1740,12 @@ def _tag(value: str) -> str:
     value = str(value).replace("\n", " ").replace("\r", " ")
     return (value.replace("\\", "\\\\").replace(",", "\\,")
             .replace("=", "\\=").replace(" ", "\\ ")) or "-"
+
+
+def _text(value: str) -> str:
+    """A string field: text in quotes, unlike a tag."""
+    value = str(value).replace("\n", " ").replace("\r", " ")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
@@ -1533,7 +1775,11 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
     suffix = f" {ts}" if ts else ""
     out = []
 
+    models: dict[tuple, list[Vehicle]] = {}
     for v in snap.vehicles:
+        # The model is a field: as a tag it would start a new series for
+        # every vehicle that is replaced by a newer model under its old name.
+        model = f",model={_text(v.model)}" if v.model else ""
         out.append(
             f"openttd_vehicle,{company_tags(v.company)},vehicle_type={v.type},"
             f"vehicle={_tag(v.name)},line={_tag(v.line)},route={_tag(v.route)},"
@@ -1544,7 +1790,28 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
             f"capacity={v.capacity}i,load={v.load}i,"
             f"stopped={int(v.stopped)}i,crashed={int(v.crashed)}i,"
             f"broken_down={int(v.broken_down)}i,"
-            f"build_year={v.build_year}i{where(v.position)}{suffix}")
+            f"build_year={v.build_year}i{model}{where(v.position)}{suffix}")
+        if v.engine in snap.engines:
+            models.setdefault((v.company, v.type, v.model), []).append(v)
+
+    # Models are told apart by name, as a player sees them.
+    for (company, vtype, model), vs in models.items():
+        engine = snap.engines[vs[0].engine]
+        out.append(
+            f"openttd_engine,{company_tags(company)},vehicle_type={vtype},model={_tag(model)} "
+            f"vehicles={len(vs)}i,"
+            f"profit_this_year={sum(v.profit_this_year for v in vs)}i,"
+            f"profit_last_year={sum(v.profit_last_year for v in vs)}i,"
+            f"value={sum(v.value for v in vs)}i,"
+            f"capacity={sum(v.capacity for v in vs)}i,"
+            f"breakdowns={sum(v.breakdowns for v in vs)}i,"
+            f"reliability={round(sum(v.reliability for v in vs) / len(vs))}i,"
+            f"age_days={round(sum(v.age_days for v in vs) / len(vs))}i,"
+            f"max_age_days={max(v.max_age_days for v in vs)}i,"
+            f"model_reliability={engine.reliability}i,"
+            f"model_reliability_max={engine.reliability_max}i,"
+            f"intro_year={engine.intro_year}i,phase={engine.phase}i,"
+            f"available={engine.companies >> company & 1}i{suffix}")
 
     for line in snap.lines:
         vs = line.vehicles
@@ -1650,6 +1917,30 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
                 f"openttd_industry_cargo,{game},industry={_tag(industry.name)},"
                 f"industry_id={industry.index},industry_type={_tag(industry.type)},"
                 f"cargo={_tag(p.cargo)} {production(p)}{where(industry.position)}{suffix}")
+
+    for subsidy in snap.subsidies:
+        awarded = subsidy.company is not None
+        fields = f"months_left={subsidy.months_left}i"
+        if subsidy.distance is not None:
+            fields += f",distance={subsidy.distance}i"
+        if snap.projection is not None and subsidy.start is not None and subsidy.end is not None:
+            place = snap.projection.lonlat
+            (lon, lat), (lon2, lat2) = place(*subsidy.start), place(*subsidy.end)
+            middle = place((subsidy.start[0] + subsidy.end[0]) / 2, (subsidy.start[1] + subsidy.end[1]) / 2)
+            fields += (f",from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f},"
+                       f"lon={middle[0]:.5f},lat={middle[1]:.5f}")
+        out.append(
+            f"openttd_subsidy,{company_tags(subsidy.company) if awarded else game},"
+            f"cargo={_tag(subsidy.cargo)},origin={_tag(subsidy.origin)},"
+            f"destination={_tag(subsidy.destination)},origin_kind={subsidy.origin_kind},"
+            f"destination_kind={subsidy.destination_kind},"
+            f"state={'awarded' if awarded else 'offered'} {fields}{suffix}")
+
+    for built in snap.infrastructure:
+        monthly_cost = f",monthly_cost={built.monthly_cost}i" if built.monthly_cost is not None else ""
+        out.append(
+            f"openttd_infrastructure,{company_tags(built.company)},kind={built.kind},"
+            f"type={_tag(built.type)} pieces={built.pieces}i{monthly_cost}{suffix}")
 
     out.append(
         f"openttd_savegame,{game} "

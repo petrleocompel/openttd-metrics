@@ -251,8 +251,13 @@ default) or `cs`:
 | Vehicle | `Train #5`, `Road Vehicle #2` | `Vlak #5`, `Silniční vozidlo #2` |
 | Vehicle group | `Group 3` | `Skupina 3` |
 | Industry | `Praha Power Station` | `Elektrárna Praha` |
+| Vehicle model | `MPS Regal Bus`, `SH '40' (Electric)` | `Autobus MPS Regal`, `SH '40' (elektrická)` |
 
 Lines without a group are named after their stations, so they follow the station names.
+A vehicle model is named as the game names it if it is one of the 256 models built into
+the game, and by the name a player gave it if it was renamed. The models of a vehicle
+NewGRF have their names inside the NewGRF, not in the savegame; they are reported as
+`Model #291`, the number being the one the game keeps the model under, in both languages.
 Cargo names, industry types and vehicle types stay English in every language, because
 queries filter on them; the Czech dashboards translate those themselves.
 
@@ -271,6 +276,13 @@ off. Without the NewGRF file, population and house acceptance are left out rathe
 guessed. Industries are simpler: an industry lists the cargo it takes, and is counted
 for the town it belongs to.
 
+**What a company has built** is not stored either. The game counts the pieces of track,
+road, canal and station of every company from the map each time it loads a savegame,
+and the bridge counts them the same way, so the numbers are those of the company's
+infrastructure window. What they cost a month is worked out with the game's formulas at
+the price level of the savegame; see `openttd_infrastructure` below for what that leaves
+out.
+
 Tested with OpenTTD 16.0. Savegames of OpenTTD 12 and later use the same self-describing
 format and are read as far as their fields match: industry acceptance needs OpenTTD 14,
 and the amounts delivered to towns and industries exist only in recent versions; older
@@ -279,9 +291,10 @@ savegames report zero.
 ## Metrics
 
 Every point carries the tag `game` (from `GAME_TAG`). Company measurements also carry
-`company_id` and `company_name`. All fields are integers, and money is in the game's
-base currency (pounds). The dashboards convert it to the currency they were generated
-for, see [Currency](grafana-dashboards/README.md#currency).
+`company_id` and `company_name`. Fields are integers unless their description says
+otherwise, and money is in the game's base currency (pounds). The dashboards convert it
+to the currency they were generated for, see
+[Currency](grafana-dashboards/README.md#currency).
 
 ### `openttd_company_economy`
 
@@ -342,6 +355,23 @@ the vehicle window; "last year" is the last finished game year.
 | `broken_down` | `1` while the vehicle stands still with a breakdown. |
 | `capacity`, `load` | Total capacity of the consist and the cargo on board when the game was saved. |
 | `stopped`, `crashed` | `1` if the vehicle is stopped or is a wreck. |
+| `model` | Text: the model of the vehicle, for a train the model of the engine in front, such as `Floss '47' (Diesel)`. See [Names](#names). It is a field and not a tag, so that a vehicle keeps its history when it is replaced by a newer model. |
+
+`openttd_engine`, tagged with `vehicle_type` and `model`: one point for every model a
+company has at least one vehicle of. A train counts for the model of the engine in
+front. Two models that carry the same name (a player can rename them) are reported as
+one.
+
+| Field | Description |
+| --- | --- |
+| `vehicles` | Vehicles of the company that are this model. |
+| `profit_this_year`, `profit_last_year`, `value`, `capacity`, `breakdowns` | Sum over those vehicles, each as in `openttd_vehicle`: a train with all its wagons. |
+| `reliability`, `age_days` | Mean reliability in percent and mean age in days of those vehicles. |
+| `max_age_days` | Design life in days: the longest among those vehicles. |
+| `model_reliability`, `model_reliability_max` | Reliability of the model itself in percent, which is what a vehicle built now starts with: its value now, and at the model's best. |
+| `intro_year` | The year the model appeared. |
+| `phase` | Where the model is in its life: `0` while it is new and its reliability still rises, `1` at its best, `2` once its reliability falls. With "vehicles never expire" a model stays at `1`. |
+| `available` | `1` if the company can still buy the model, `0` if not. |
 
 `openttd_line`, tagged with `line`, `vehicle_type` and `cargo` (`Mixed` when its
 vehicles carry different cargo):
@@ -449,6 +479,43 @@ industry type of the town takes:
 | `delivered_last_month`, `delivered_year` | Units delivered there in the last finished month and the last twelve, by all companies. For houses this is what the town's stations took that did not go to an industry. |
 | `population` | Population of the town, repeated here so that a query can filter on it. |
 
+`openttd_subsidy`, one point for every subsidy the game has open. It is tagged with
+`cargo`; `origin` and `destination`, the names of the town or industry at each end,
+written as `openttd_town` and `openttd_industry_cargo` write them; `origin_kind` and
+`destination_kind` (`town` or `industry`); and `state`: `offered` while any company can
+still win it, `awarded` once one has. An awarded subsidy also carries `company_id` and
+`company_name` of the company that won it; an offered one has neither.
+
+| Field | Description |
+| --- | --- |
+| `months_left` | Months until the offer lapses, or until an awarded subsidy ends. |
+| `distance` | Tiles between the two places, east-west plus north-south, measured as the game does when it picks them: from the centre of a town and the northern corner of an industry. Only with a map in the savegame. |
+| `from_lon`, `from_lat`, `to_lon`, `to_lat` | Floats: the two places on the picture of the map, where `openttd_town` and `openttd_industry_cargo` put them. Only with a map. |
+| `lon`, `lat` | Floats: the point half way between them. |
+
+`openttd_infrastructure`, one point for every line of a company's infrastructure window
+that is not empty. It is tagged with `kind` and `type`:
+
+| `kind` | `type` | `pieces` counts |
+| --- | --- | --- |
+| `rail` | The rail type as the build menu names it in English: `Railway`, `Electrified railway`, `Monorail`, `Maglev`. A rail type of a NewGRF is `Rail type` and its four-letter label, as in `Rail type SAAN`. | Pieces of track. A tile has one for each piece of track on it, squared where they cross or join. A level crossing counts 2, a depot and a station tile 1, a bridge or tunnel 4 for each tile of its length. |
+| `signals` | `signals` | Signals. |
+| `road`, `tram` | `Road` and `Tramway`, or `Road type` and the label for a type of a NewGRF. | Halves of a road tile: 2 for a straight piece, 4 for a crossroads. A road stop, a depot and a level crossing count 2, a bridge or tunnel 8 for each tile. |
+| `canals` | `canals` | Canal tiles, those under a dock or a buoy among them. A ship depot counts 2 a tile, a lock 6, an aqueduct 4 for each tile. |
+| `stations` | `stations` | Station tiles of every kind except airports. |
+| `airports` | `airports` | Airports. |
+
+| Field | Description |
+| --- | --- |
+| `pieces` | See above. Only what the company itself owns is counted: a road stop on a town's road is a station tile, but not road. |
+| `monthly_cost` | What the game charges the company for it every month, at the prices of the savegame. `0` while the setting "infrastructure maintenance" is off, as it is by default; the game then charges nothing. The field is missing where the cost depends on a NewGRF: for rail and road types and airports a NewGRF adds. |
+
+The cost follows the game's formulas: every piece is dearer the more of them a company
+has, which is why the cost of a type is not its pieces times a price. Three things are
+not in a savegame and are assumed to be as the game ships them: the cost factor of the
+built-in rail and road types, the upkeep of the built-in airports, and the base costs,
+which a NewGRF can change.
+
 `openttd_savegame`, one point per savegame read: `save_version`, `game_date`, `paused`,
 `file_size` (bytes), `parse_ms` (time the bridge took to read it), the number of
 `vehicles`, `lines`, `stations`, `towns`, `industries` and `houses` (house tiles),
@@ -523,11 +590,12 @@ connection drops or the server stays silent for too long, the bridge reconnects.
 The savegame reader ([`savegame.py`](savegame.py)) runs in its own thread. Since OpenTTD
 12 a savegame describes its own layout: every table chunk starts with a header that
 names each field and its type. The reader decompresses the file and decodes only the
-tables it needs (vehicles, order lists, groups, stations, cargo packets, towns,
-industries and companies). Of the map it reads seven of the ten byte arrays: the house
-tiles for population and acceptance, tile type and height for the picture of the map,
-and the tracks, roads and stations for the routes of the lines. All of it takes a
-fraction of a second.
+tables it needs (vehicles and their models, order lists, groups, stations, cargo
+packets, towns, industries, companies and subsidies). Of the map it reads the ten byte
+arrays that describe a tile: the house tiles for population and acceptance, tile type
+and height for the picture of the map, the tracks, roads and stations for the routes of
+the lines, and who owns what for the infrastructure. All of it takes a fraction of a
+second.
 
 The picture is drawn by [`worldmap.py`](worldmap.py) with the standard library alone. A
 map has a million tiles or more, so nothing is done tile by tile: tiles are classified
@@ -541,6 +609,13 @@ join, where a bridge or a tunnel comes out, and which station a platform or a ro
 belongs to. From one stop to the next it searches the shortest way (A*), tile side by
 tile side, so a train cannot turn round on a junction. Only the tiles a search touches
 are looked at, which keeps a map with a few hundred legs at some hundredths of a second.
+
+What a company has built is counted by [`infrastructure.py`](infrastructure.py), a
+port of the loop the game itself runs over the map after loading a savegame, together
+with its maintenance cost formulas. [`engines.py`](engines.py) holds the names of the
+models built into the game in English and Czech; it is written by
+[`tools/make_engine_names.py`](tools/make_engine_names.py) from the game's language
+files.
 
 ## Development
 

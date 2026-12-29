@@ -3,4 +3,6 @@
 !savegame.py
 !worldmap.py
 !routing.py
+!engines.py
+!infrastructure.py
 !requirements.txt

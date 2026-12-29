@@ -942,6 +942,366 @@ def test_a_save_without_a_map_has_no_legs(save_path):
 
 
 # ---------------------------------------------------------------------------
+# Subsidies
+# ---------------------------------------------------------------------------
+
+SUBS = [("cargo_type", "u8"), ("remaining", "u16"), ("awarded", "u8"), ("src_type", "u8"),
+        ("dst_type", "u8"), ("src", "u16"), ("dst", "u16")]
+PLACED_CITY = CITY + [("xy", "u32")]
+PLACED_INDY = INDY + [("location.tile", "u32"), ("location.w", "u8"), ("location.h", "u8")]
+INDUSTRY, TOWN = 0, 1
+
+
+def subsidy_save(size: int = 64) -> bytes:
+    chunks = [table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}})] if size else []
+    return savegame(
+        *chunks,
+        table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
+        table("CITY", PLACED_CITY, {0: {"name": "Alpha", "xy": 10 * size + 20},
+                                    2: {"name": "Gamma", "xy": 50 * size + 8}}),
+        table("INDY", PLACED_INDY, {
+            3: {"town": 3, "type": 0, "location.tile": 30 * size + 40, "location.w": 4, "location.h": 3}}),
+        table("PLYR", PLYR, {1: {"name": "Boats = Us"}}),
+        table("SUBS", SUBS, {
+            0: {"cargo_type": 0, "remaining": 9, "awarded": 0xFF, "src_type": TOWN, "dst_type": TOWN,
+                "src": 0, "dst": 2},
+            1: {"cargo_type": 1, "remaining": 23, "awarded": 1, "src_type": INDUSTRY, "dst_type": TOWN,
+                "src": 3, "dst": 0},
+            # A town that is gone, and a kind of place no subsidy goes to.
+            2: {"cargo_type": 0, "remaining": 5, "awarded": 0xFF, "src_type": TOWN, "dst_type": TOWN,
+                "src": 0, "dst": 7},
+            4: {"cargo_type": 0, "remaining": 5, "awarded": 0xFF, "src_type": 2, "dst_type": TOWN,
+                "src": 0, "dst": 0},
+        }, sparse=True),
+    )
+
+
+def test_subsidies(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(subsidy_save())
+    snap = sg.parse_snapshot(path)
+    offered, awarded = snap.subsidies
+    assert offered == sg.Subsidy(
+        cargo="Passengers", origin="Alpha", origin_kind="town", destination="Gamma", destination_kind="town",
+        months_left=9, company=None, distance=12 + 40, start=(20.5, 10.5), end=(8.5, 50.5))
+    # An industry is measured from its northern corner, and shown at its middle.
+    assert awarded == sg.Subsidy(
+        cargo="Coal", origin="Gamma Coal Mine", origin_kind="industry", destination="Alpha",
+        destination_kind="town", months_left=23, company=1, distance=20 + 20, start=(42.0, 31.5), end=(20.5, 10.5))
+
+    place = snap.projection.lonlat
+    lines = [l for l in sg.snapshot_to_lines(snap, "my game", "5") if l.startswith("openttd_subsidy,")]
+    (lon, lat), (lon2, lat2), (mid_lon, mid_lat) = place(20.5, 10.5), place(8.5, 50.5), place(14.5, 30.5)
+    assert lines[0] == (
+        "openttd_subsidy,game=my\\ game,cargo=Passengers,origin=Alpha,destination=Gamma,origin_kind=town,"
+        "destination_kind=town,state=offered months_left=9i,distance=52i,"
+        f"from_lon={lon:.5f},from_lat={lat:.5f},to_lon={lon2:.5f},to_lat={lat2:.5f},"
+        f"lon={mid_lon:.5f},lat={mid_lat:.5f} 5")
+    assert lines[1].startswith(
+        "openttd_subsidy,game=my\\ game,company_id=1,company_name=Boats\\ \\=\\ Us,cargo=Coal,"
+        "origin=Gamma\\ Coal\\ Mine,destination=Alpha,origin_kind=industry,destination_kind=town,"
+        "state=awarded months_left=23i,distance=40i,from_lon=")
+    assert len(lines) == 2
+
+    czech = sg.parse_snapshot(path, language="cs")
+    assert czech.subsidies[1].origin == "Uhelný důl Gamma"      # as openttd_industry_cargo names it
+
+
+def test_subsidies_of_a_save_without_a_map(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(subsidy_save(size=0))
+    snap = sg.parse_snapshot(path)
+    assert [(s.origin, s.distance) for s in snap.subsidies] == [("Alpha", None), ("Gamma Coal Mine", None)]
+    lines = [l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_subsidy,")]
+    assert [l.rsplit(" ", 2)[1] for l in lines] == ["months_left=9i", "months_left=23i"]
+
+
+# ---------------------------------------------------------------------------
+# Vehicle models
+# ---------------------------------------------------------------------------
+
+MODEL_COMMON = COMMON + [("engine_type", "u16")]
+MODEL_VEHS = [("type", "u8"), ("train", [("common", MODEL_COMMON)]), ("roadveh", [("common", MODEL_COMMON)]),
+              ("ship", [("common", MODEL_COMMON)]), ("aircraft", [("common", MODEL_COMMON)])]
+ENGN = [("intro_date", "i32"), ("age", "i32"), ("reliability", "u16"), ("reliability_start", "u16"),
+        ("reliability_max", "u16"), ("reliability_final", "u16"), ("duration_phase_1", "u16"),
+        ("duration_phase_2", "u16"), ("duration_phase_3", "u16"), ("flags", "u8"),
+        ("company_avail", "u16"), ("name", "str")]
+EIDS = [("grfid", "u32"), ("internal_id", "u16"), ("type", "u8"), ("substitute_id", "u8")]
+MODEL_PATS = PATS + [("vehicle.never_expire_vehicles", "u8")]
+NO_GRF = 0xFFFFFFFF
+TRAIN, ROAD, SHIP, AIRCRAFT = range(4)
+
+
+def engine(age: int, rising: int = 20, best: int = 300, falling: int = 150, **fields) -> dict:
+    return {"age": age, "duration_phase_1": rising, "duration_phase_2": best, "duration_phase_3": falling,
+            "reliability_max": 58982, "intro_date": 717034, **fields}        # 90 %, in 1963
+
+
+def model_save(never_expire: int = 0) -> bytes:
+    return savegame(
+        table("PATS", MODEL_PATS, {0: {"vehicle.never_expire_vehicles": never_expire}}),
+        table("EIDS", EIDS, {
+            0: {"grfid": NO_GRF, "internal_id": 15, "type": TRAIN},
+            1: {"grfid": NO_GRF, "internal_id": 1, "type": ROAD},
+            2: {"grfid": NO_GRF, "internal_id": 2, "type": SHIP},
+            3: {"grfid": 0x4F524541, "internal_id": 39, "type": AIRCRAFT},   # a NewGRF's, in a built-in's place
+            4: {"grfid": NO_GRF, "internal_id": 27, "type": TRAIN},          # a wagon
+            5: {"grfid": NO_GRF, "internal_id": 500, "type": TRAIN},         # no such built-in model
+            7: {"grfid": NO_GRF, "internal_id": 0, "type": 9},               # not a vehicle type
+        }),
+        table("ENGN", ENGN, {
+            0: engine(330, reliability=45875, company_avail=0b01),           # falling, bought by company 0 only
+            1: engine(100, reliability=58982, company_avail=0b11),
+            2: engine(5, reliability=39321, name="Old Faithful", company_avail=0b11),
+            3: engine(600, reliability=19661),                               # withdrawn
+            4: engine(600, reliability=58982),
+            5: engine(0),
+            6: engine(0),                                                    # nothing says what it is
+            7: engine(0),
+        }),
+        table("PLYR", PLYR, {0: {"name": "Acme"}, 1: {"name": "Boats"}}),
+        table("VEHS", MODEL_VEHS, {
+            0: vehicle("train", next=2, unitnumber=1, owner=0, engine_type=0, value=5000, age=1000,
+                       max_age=7686, reliability=32768, breakdowns_since_last_service=2,
+                       profit_this_year=money(-120), profit_last_year=money(3000)),
+            1: vehicle("train", unitnumber=0, owner=0, engine_type=4, value=900, cargo_cap=160),
+            2: vehicle("train", unitnumber=2, owner=0, engine_type=0, value=4000, age=500, max_age=7686,
+                       reliability=49152, breakdowns_since_last_service=1, profit_last_year=money(1000)),
+            3: vehicle("train", unitnumber=1, owner=1, engine_type=0, max_age=7686),
+            4: vehicle("roadveh", unitnumber=1, owner=0, engine_type=1, cargo_cap=31),
+            5: vehicle("ship", unitnumber=1, owner=1, engine_type=2),
+            6: vehicle("aircraft", unitnumber=1, owner=0, engine_type=3),
+            7: vehicle("aircraft", unitnumber=2, owner=0, engine_type=99),   # a model the save does not have
+        }, sparse=True),
+    )
+
+
+def test_vehicle_models(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(model_save())
+    snap = sg.parse_snapshot(path)
+    engines = snap.engines
+    assert sorted(engines) == [0, 1, 2, 3, 4, 5]
+    assert [(e.type, e.name) for e in engines.values()] == [
+        ("train", "Floss '47' (Diesel)"), ("road", "Hereford Leopard Bus"), ("ship", "Old Faithful"),
+        ("aircraft", "Model #3"), ("train", "Passenger Carriage"), ("train", "Model #5")]
+    # New and rising, at its best, past it; a wagon and a model that is gone keep what they have.
+    assert [e.phase for e in engines.values()] == [2, 1, 0, 2, 1, 0]
+    assert (engines[0].reliability, engines[0].reliability_max, engines[0].intro_year) == (70, 90, 1963)
+    assert [e.companies for e in engines.values()] == [1, 3, 3, 0, 0, 0]
+
+    models = {(v.company, v.type, v.unit): (v.engine, v.model) for v in snap.vehicles}
+    assert models == {
+        (0, "train", 1): (0, "Floss '47' (Diesel)"),        # the engine in front, not the wagon
+        (0, "train", 2): (0, "Floss '47' (Diesel)"), (1, "train", 1): (0, "Floss '47' (Diesel)"),
+        (0, "road", 1): (1, "Hereford Leopard Bus"), (1, "ship", 1): (2, "Old Faithful"),
+        (0, "aircraft", 1): (3, "Model #3"), (0, "aircraft", 2): (None, ""),
+    }
+
+    czech = sg.parse_snapshot(path, language="cs")
+    assert [e.name for e in czech.engines.values()] == [
+        "Floss '47' (dieselová)", "Autobus Hereford Leopard", "Old Faithful", "Model #3",
+        "Osobní vagon", "Model #5"]
+
+
+def test_models_that_never_expire_stay_at_their_best(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(model_save(never_expire=1))
+    assert [e.phase for e in sg.parse_snapshot(path).engines.values()] == [1, 1, 0, 1, 1, 0]
+
+
+def test_model_line_protocol(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(model_save())
+    lines = sg.snapshot_to_lines(sg.parse_snapshot(path), "g", "5")
+
+    # The model is a field of the vehicle, in quotes, and missing where it is not known.
+    vehicles = [l for l in lines if l.startswith("openttd_vehicle,")]
+    train = next(l for l in vehicles if "company_id=0," in l and "vehicle=Train\\ #1," in l)
+    assert train.endswith(""",build_year=0i,model="Floss '47' (Diesel)" 5""")
+    assert next(l for l in vehicles if "vehicle=Aircraft\\ #2," in l).endswith(",build_year=0i 5")
+
+    models = [l for l in lines if l.startswith("openttd_engine,")]
+    assert models[0] == (
+        "openttd_engine,game=g,company_id=0,company_name=Acme,vehicle_type=train,"
+        "model=Floss\\ '47'\\ (Diesel) vehicles=2i,profit_this_year=-120i,profit_last_year=4000i,"
+        "value=9900i,capacity=160i,breakdowns=3i,reliability=62i,age_days=750i,max_age_days=7686i,"
+        "model_reliability=70i,model_reliability_max=90i,intro_year=1963i,phase=2i,available=1i 5")
+    assert [l.rsplit(" ", 2)[0].split(",", 1)[1] for l in models[1:]] == [
+        "game=g,company_id=1,company_name=Boats,vehicle_type=train,model=Floss\\ '47'\\ (Diesel)",
+        "game=g,company_id=0,company_name=Acme,vehicle_type=road,model=Hereford\\ Leopard\\ Bus",
+        "game=g,company_id=1,company_name=Boats,vehicle_type=ship,model=Old\\ Faithful",
+        "game=g,company_id=0,company_name=Acme,vehicle_type=aircraft,model=Model\\ #3"]
+    # The other company cannot buy the model its train is.
+    assert "vehicles=1i," in models[1] and models[1].endswith(",phase=2i,available=0i 5")
+    assert models[3].endswith(",phase=0i,available=1i 5")
+
+
+def test_text_fields_are_quoted():
+    assert sg._text('The "Flyer" \\ 2') == '"The \\"Flyer\\" \\\\ 2"'
+    assert sg._text("two\nlines") == '"two lines"'
+
+
+def test_game_years():
+    # Year 0 is a leap year; 701265 is 1 January 1920, where the game's own models start.
+    assert [sg._year(days) for days in (0, 365, 366, 701264, 701265, 717034, 730119, 730120)] == [
+        0, 0, 1, 1919, 1920, 1963, 1998, 1999]
+    assert sg._year(5_000_000 * 365) > 4_990_000         # a NewGRF's "never"
+
+
+def test_built_in_model_names_exist_in_every_language():
+    import engines
+    assert {vehicle_type: len(names) for vehicle_type, names in engines.NAMES["en"].items()} == {
+        "train": 116, "road": 88, "ship": 11, "aircraft": 41}
+    for code, lang in sg.LANGUAGES.items():
+        assert lang.models is engines.NAMES[code]
+        assert {t: len(n) for t, n in lang.models.items()} == {t: len(n) for t, n in engines.NAMES["en"].items()}
+        assert all(name.strip() == name and name for names in lang.models.values() for name in names), code
+    assert sg.LANGUAGES["cs"].model == sg.LANGUAGES["en"].model == "Model #{index}"
+
+
+# ---------------------------------------------------------------------------
+# Infrastructure
+# ---------------------------------------------------------------------------
+
+INFRA_PATS = PATS + [("difficulty.vehicle_costs", "u8"), ("economy.infrastructure_maintenance", "u8")]
+ECMY = [("inflation_prices", "u64")]
+AIRPORT_STNN = [("facilities", "u8"), ("normal", [("base", BASE), ("airport.type", "u8")])]
+
+
+def label(text: str) -> int:
+    return int.from_bytes(text.encode(), "little")
+
+
+def built_save(maintenance: int = 1, size: int = 16, economy: bool = True, labels: bool = True) -> bytes:
+    n = size * size
+    types, m1, m3, m4, m5, m6, m7, m8 = (bytearray(n) for _ in range(8))
+    m8 = bytearray(2 * n)
+
+    def put(x, y, kind, value=0, owner=0, rail=0, road=63, tram=63, station=0, canal=False, tram_owner=15):
+        tile = y * size + x
+        types[tile], m5[tile], m6[tile] = kind << 4, value, station << 3
+        m1[tile], m3[tile], m4[tile], m7[tile] = owner | canal << 5, tram_owner << 4, road, owner
+        m8[2 * tile:2 * tile + 2] = (tram << 6 | rail).to_bytes(2, "big")
+
+    for x in range(1, 11):
+        put(x, 1, 1, 1)                                  # ten pieces of railway
+    for x in range(1, 5):
+        put(x, 2, 1, 1, rail=1)                          # four electrified
+    put(5, 2, 1, 1, rail=5)                              # one piece of a NewGRF's rail type
+    put(6, 2, 1, 1, rail=9)                              # and one of a type the save does not list
+    m5[2 * size + 1], m3[2 * size + 1] = 0x41, 0x30      # two signals
+    for x in range(1, 4):
+        put(x, 4, 2, 0x0A, road=0)                       # three tiles of road, two halves each
+    put(4, 4, 2, 0x0A, owner=15, road=0, tram=1, tram_owner=0)    # tram track on a town's road
+    m3[4 * size + 4] |= 0x0A
+    put(5, 4, 2, 0x0A, road=7)                           # a NewGRF's road type
+    put(1, 6, 6, canal=True)
+    put(1, 8, 5, station=0)                              # two platform tiles
+    put(2, 8, 5, station=0)
+    put(8, 8, 1, 1, owner=1)                             # the other company has one piece of track
+    rail_types = {0: "RAIL", 1: "ELRL", 2: "MONO", 3: "MGLV", 5: "SAAN"}
+    road_types = {0: ("ROAD", 0), 1: ("ELRL", 1), 7: ("ISR_", 0)}
+    chunks = []
+    if labels:
+        chunks += [table("RAIL", [("label", "u32")], {i: {"label": label(rail_types.get(i, "\0\0\0\0"))}
+                                                      for i in range(64)}),
+                   table("ROTT", [("label", "u32"), ("subtype", "u8")],
+                         {i: {"label": label(road_types.get(i, ("\0\0\0\0", 0))[0]),
+                              "subtype": road_types.get(i, ("", 0))[1]} for i in range(63)})]
+    if economy:
+        chunks.append(table("ECMY", ECMY, {0: {"inflation_prices": 1 << 16}}))
+    return savegame(
+        table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}}),
+        riff("MAPT", bytes(types)), riff("MAPH", bytes(n)), riff("MAPO", bytes(m1)), riff("MAP2", bytes(2 * n)),
+        riff("M3LO", bytes(m3)), riff("M3HI", bytes(m4)), riff("MAP5", bytes(m5)), riff("MAPE", bytes(m6)),
+        riff("MAP7", bytes(m7)), riff("MAP8", bytes(m8)),
+        table("PATS", INFRA_PATS, {0: {"difficulty.vehicle_costs": 1,
+                                       "economy.infrastructure_maintenance": maintenance}}),
+        table("PLYR", PLYR, {0: {"name": "Acme"}, 1: {"name": "Boats"}, 2: {"name": "Wings"}}),
+        table("STNN", AIRPORT_STNN, {
+            0: {"facilities": 0x01, "normal": [{"base": [{"owner": 0}]}]},
+            1: {"facilities": 0x08, "normal": [{"base": [{"owner": 0}], "airport.type": 0}]},    # small: 7
+            2: {"facilities": 0x09, "normal": [{"base": [{"owner": 0}], "airport.type": 1}]},    # city: 24
+            3: {"facilities": 0x08, "normal": [{"base": [{"owner": 2}], "airport.type": 40}]},   # a NewGRF's
+            4: {"facilities": 0x08, "normal": [{"base": [{"owner": 17}], "airport.type": 9}]},   # an oil rig
+        }),
+        *chunks,
+    )
+
+
+def built(snap, company: int = 0) -> list[tuple]:
+    return [(i.kind, i.type, i.pieces, i.monthly_cost) for i in snap.infrastructure if i.company == company]
+
+
+def test_infrastructure(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(built_save())
+    snap = sg.parse_snapshot(path)
+    # At the prices of a game without inflation on medium running costs. Eighteen
+    # pieces of rail in all, so each costs 1 + 4 times its base; eight of road, two of tram.
+    assert built(snap) == [
+        ("rail", "Railway", 12, 10 * 8 * 12 * 5 >> 11),         # the two platforms have track too
+        ("rail", "Electrified railway", 4, 10 * 12 * 4 * 5 >> 11),
+        ("rail", "Rail type SAAN", 1, None),            # what a NewGRF's type costs is in the NewGRF
+        ("rail", "Rail type 9", 1, None),
+        ("signals", "signals", 2, 10 * 15 * 2 * 2 >> 8),
+        ("road", "Road", 6, 10 * 16 * 6 * 4 >> 12),
+        ("road", "Road type ISR_", 2, None),
+        ("tram", "Tramway", 2, 10 * 24 * 2 * 2 >> 12),
+        ("canals", "canals", 1, 8 * 1 * 2 >> 6),
+        ("stations", "stations", 2, 100 * 2 * 2 >> 7),
+        ("airports", "airports", 2, 5000 * (7 + 24) >> 3),
+    ]
+    assert built(snap, 1) == [("rail", "Railway", 1, 10 * 8 * 1 * 2 >> 11)]
+    assert built(snap, 2) == [("airports", "airports", 1, None)]
+    assert {i.company for i in snap.infrastructure} == {0, 1, 2}       # not the town, not the oil rig
+
+    lines = [l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_infrastructure,")]
+    assert lines[:3] == [
+        "openttd_infrastructure,game=g,company_id=0,company_name=Acme,kind=rail,type=Railway "
+        "pieces=12i,monthly_cost=2i 5",
+        "openttd_infrastructure,game=g,company_id=0,company_name=Acme,kind=rail,type=Electrified\\ railway "
+        "pieces=4i,monthly_cost=1i 5",
+        "openttd_infrastructure,game=g,company_id=0,company_name=Acme,kind=rail,type=Rail\\ type\\ SAAN "
+        "pieces=1i 5",
+    ]
+    assert lines[-1] == ("openttd_infrastructure,game=g,company_id=2,company_name=Wings,kind=airports,"
+                         "type=airports pieces=1i 5")
+    assert len(lines) == 13
+
+
+def test_infrastructure_costs_nothing_while_the_game_does_not_charge_for_it(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(built_save(maintenance=0))
+    snap = sg.parse_snapshot(path)
+    assert [(i.type, i.pieces) for i in snap.infrastructure][:2] == [("Railway", 12), ("Electrified railway", 4)]
+    assert {i.monthly_cost for i in snap.infrastructure} == {0}
+
+
+def test_infrastructure_without_a_price_level_or_a_list_of_types(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(built_save(economy=False, labels=False))
+    snap = sg.parse_snapshot(path)
+    # The four rail and two road types every game starts with are assumed.
+    assert [(kind, name, pieces) for kind, name, pieces, _ in built(snap)[:4]] == [
+        ("rail", "Railway", 12), ("rail", "Electrified railway", 4), ("rail", "Rail type 5", 1),
+        ("rail", "Rail type 9", 1)]
+    assert ("tram", "Tramway", 2, None) in built(snap)
+    assert {i.monthly_cost for i in snap.infrastructure} == {None}
+
+
+def test_a_save_without_these_chunks_has_none_of_it(save_path):
+    snap = sg.parse_snapshot(save_path)
+    assert (snap.subsidies, snap.engines, snap.infrastructure) == ([], {}, [])
+    assert all(v.engine is None and v.model == "" for v in snap.vehicles)
+    lines = sg.snapshot_to_lines(snap, "g", "5")
+    assert not [l for l in lines if l.startswith(("openttd_subsidy,", "openttd_engine,", "openttd_infrastructure,"))]
+    assert not [l for l in lines if "model=" in l]
+
+
+# ---------------------------------------------------------------------------
 # Line protocol
 # ---------------------------------------------------------------------------
 
