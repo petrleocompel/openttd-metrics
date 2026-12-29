@@ -39,3 +39,12 @@ providers:
     updateIntervalSeconds: 30
     options:
       path: /etc/grafana/dashboards/single-company-cz
+
+  - name: OpenTTD single company CZ cargo distribution
+    type: file
+    folder: Single company CZ cargo distribution
+    folderUid: openttd-single-company-cz-cargodist
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards/single-company-cz-cargodist

@@ -4,7 +4,7 @@ Dashboards for the metrics the bridge writes. Each one fits a 1920×1080 screen 
 scrolling, except *OpenTTD Metrics*. The *Dashboards* menu in the top right corner leads
 to the others of the same set, keeping the selected game and time range.
 
-There are four sets of the same dashboards, one directory each:
+There are five sets of the same dashboards, one directory each:
 
 | Directory | Grafana folder | For |
 | --- | --- | --- |
@@ -12,10 +12,12 @@ There are four sets of the same dashboards, one directory each:
 | [`single-company/`](single-company/) | Single company | A game with one company. Nothing mentions a company: no variable, no column, no legend entry. If the game does have several companies, their numbers are added up. |
 | [`multi-company-cz/`](multi-company-cz/) | Multi company CZ | The multi-company set in Czech. |
 | [`single-company-cz/`](single-company-cz/) | Single company CZ | The single-company set in Czech. |
+| [`single-company-cz-cargodist/`](single-company-cz-cargodist/) | Single company CZ cargo distribution | The single-company set in Czech for a game that plays with [cargo distribution](#cargo-distribution): six dashboards differ and *OpenTTD Links* is added. |
 
 All sets can be installed side by side; their UIDs and tags differ (`openttd-lines`,
-`openttd-lines-single`, `openttd-lines-cs`, `openttd-lines-single-cs`; tags `openttd`,
-`openttd-single-company`, `openttd-cs`, `openttd-single-company-cs`).
+`openttd-lines-single`, `openttd-lines-cs`, `openttd-lines-single-cs`,
+`openttd-lines-single-cs-cd`; tags `openttd`, `openttd-single-company`, `openttd-cs`,
+`openttd-single-company-cs`, `openttd-single-company-cs-cargodist`).
 
 | File | Dashboard | Answers | Data source |
 | --- | --- | --- | --- |
@@ -38,6 +40,7 @@ All sets can be installed side by side; their UIDs and tags differ (`openttd-lin
 | `openttd-subsidies.json` | OpenTTD Subsidies | Which subsidies are on offer, for how long, are there stations at both ends already, and which are awarded? | Savegame, a map for the map and the distances |
 | `openttd-models.json` | OpenTTD Vehicle Models | What does each vehicle model earn per vehicle, how reliable is it, and which models are past their best or no longer sold? Filter: vehicle type. | Savegame |
 | `openttd-infrastructure.json` | OpenTTD Infrastructure | How much rail, road, signals, canals, station tiles and airports have been built, how did that grow, and what does it cost a month? | Savegame |
+| `openttd-links.json` | OpenTTD Links | Which links of the cargo distribution carry more than they hold, which carry nothing, and where does cargo wait without a route? Filters: cargo, station name. Only in the set for cargo distribution. | Savegame, a map for the map |
 | `openttd-metrics.json` | OpenTTD Metrics | Long scrolling dashboard, with the industry panel for the optional GameScript. | Admin port, GameScript |
 
 Dashboards marked *Savegame* stay empty until the bridge reads the server's savegames;
@@ -48,7 +51,7 @@ so *Opportunities*, *Acceptance* and *Towns and Industries* have no company filt
 set.
 
 *Subsidies*, *Vehicle Models* and *Infrastructure* show what the bridge reports since
-version 2.10.0.
+version 2.10.0, and the set for cargo distribution what it reports since 2.11.0.
 
 ## From one dashboard to the next
 
@@ -74,6 +77,50 @@ and cargo gets one of four verdicts:
 
 How full the vehicles are comes from a single savegame, which can catch a line at a bad
 moment: *Capacity in use* on *OpenTTD Line* shows it over time.
+
+## Cargo distribution
+
+With *Distribution mode* set to *asymmetric* or *symmetric* in the game, cargo no longer
+boards whatever comes first. The game gives every unit a next station and plans how much
+goes over each **link**: one cargo from one station straight to the next one. Cargo for a
+link that is full stays at the station while vehicles to other places leave half empty,
+so a pile at a station no longer says which line is short of vehicles.
+
+The set in `single-company-cz-cargodist/` reads the game's own link graph instead. The
+other sets do not use it and stay as they are, for a game with *manual* distribution or
+for going back to it. For a link the game knows, each a month's worth:
+
+| | |
+| --- | --- |
+| Capacity | What the vehicles that travelled the link could hold. |
+| Carried | What they did carry. |
+| Planned | What the game plans to send over it. This is the number that grows when cargo has nowhere else to go, and it can be many times the capacity. |
+| Load | The larger of carried and planned, against the capacity. The game colours its own link overlay by the same number. Amber from 80 %, red from 100 %. |
+| Waiting | Cargo at the first station whose next station is the second one. |
+
+*Without a route* is cargo at a station that has no next station: it boards anything that
+loads it. With manual distribution that is all cargo.
+
+What differs from the other sets:
+
+| Dashboard | With cargo distribution |
+| --- | --- |
+| OpenTTD Links | Added. The most loaded links, all links with their numbers, the links on the map coloured by their load, the stations with the most cargo without a route, and carried and planned cargo against the capacity over time. |
+| OpenTTD Capacity | A line is set against the cargo that waits for the links it serves, not against everything at its stops. It also shows what its links carry and what is planned for them, the emptiest links and the links of the lines listed. |
+| OpenTTD Line | What waits for the line is drawn for each of its links, and a table lists them. |
+| OpenTTD Station | Cargo to transfer, cargo without a route and what the station receives a month are added to *Cargo now*; *Where its cargo goes* lists the links that leave the station. |
+| OpenTTD Stations | Columns for cargo to transfer and cargo without a route. |
+| OpenTTD Map | A layer with the links, coloured by their load. |
+
+A line serves a link when two stops that follow each other in its orders are the two
+stations of the link and its vehicles carry the cargo. What waits for a link that several
+lines serve is split between them by what their vehicles hold, and so is cargo without a
+route at a stop several lines call at. The verdicts of *OpenTTD Capacity* are the ones
+[above](#capacity); *In use* is what the game measured on the line's links, a month's worth,
+where the other sets have the load of the vehicles at the moment of the save.
+
+The links are in the savegame with manual distribution too, with their capacity and what
+they carried, but nothing is planned for them and nothing waits for them.
 
 ## Changes
 
@@ -170,7 +217,7 @@ python grafana-dashboards/generate.py --map-url /grafana/public/maps/openttd
 ## Changing the dashboards
 
 All dashboards except *OpenTTD Metrics* are generated by [`generate.py`](generate.py),
-which writes all four sets from one definition:
+which writes all sets from one definition:
 
 ```sh
 python grafana-dashboards/generate.py

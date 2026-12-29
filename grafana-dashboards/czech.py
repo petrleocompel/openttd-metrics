@@ -1276,4 +1276,249 @@ TEXT = {
     "Flat at zero while the game's infrastructure maintenance setting is off.":
         "Co si hra měsíčně účtuje za každý druh infrastruktury v každém snímku, skládané. Zůstává na "
         "nule, dokud je herní nastavení údržby infrastruktury vypnuté.",
+
+    # ---- Cargo distribution: shared -------------------------------------------------
+    "Station name contains": "Název stanice obsahuje",
+    "Cargo links": "Spoje nákladu",
+    "Links": "Spoje",
+    "Planned": "Plán",
+    "No route": "Bez trasy",
+    "Without a route": "Bez trasy",
+    "Transfer": "Přestup",
+    "Days": "Dní",
+    "Units of the selected cargo that wait for any station: the game has planned no way for them, and "
+    "the next vehicle of any line takes them.":
+        "Jednotky vybraného nákladu, které čekají na libovolnou stanici: hra pro ně nenaplánovala trasu "
+        "a vezme je nejbližší vozidlo kterékoli linky.",
+    "The game map as the newest savegame has it, with the layers chosen above. Circles are stations: "
+    "the larger, the more is waiting; the colour is the worst rating. Squares are towns and triangles "
+    "industries: the larger, the more they produce; red ones have nothing carried away, amber ones "
+    "less than half. Stars are vehicles, coloured by what Vehicles by says. Lines are the routes: along "
+    "the rails and roads from each stop of a line to the next, straight for ships and aircraft. Red "
+    "ones lost money last year, amber ones have a losing vehicle or are too new to judge. Cargo links "
+    "are the links of the game's cargo distribution, straight from a station to the next one a vehicle "
+    "stops at, coloured like the game's own link graph: red ones have more to carry than fits, amber "
+    "ones are nearly full. The dot a third of the way along tells about the link that starts at the "
+    "nearer station. The heat maps show where cargo piles up and where vehicles crowd. Point at "
+    "anything for its numbers, at the dot on a route for the line; scroll to zoom.":
+        "Herní mapa podle nejnovější uložené hry s vrstvami zvolenými nahoře. Kolečka jsou stanice: čím "
+        "větší, tím víc toho čeká; barva je nejhorší hodnocení. Čtverce jsou města a trojúhelníky "
+        "průmysl: čím větší, tím víc produkují; z červených se neodváží nic, z oranžových méně než "
+        "polovina. Hvězdičky jsou vozidla, obarvená podle volby Vozidla podle. Čáry jsou trasy: po "
+        "kolejích a silnicích od každé zastávky linky k další, u lodí a letadel rovně. Červené loni "
+        "prodělaly, oranžové mají prodělávající vozidlo nebo jsou na hodnocení příliš nové. Spoje "
+        "nákladu jsou spoje herní distribuce nákladu, rovně od stanice k další, kde vozidlo zastaví, "
+        "obarvené jako herní graf toku nákladu: červené mají odvézt víc, než se vejde, oranžové jsou "
+        "téměř plné. Tečka ve třetině cesty patří spoji, který začíná v bližší stanici. Heat mapy "
+        "ukazují, kde se hromadí náklad a kde se tlačí vozidla. Najetím na cokoli zobrazíš čísla, u "
+        "linky na tečku na trase; kolečkem myši přiblížíš.",
+
+    # ---- Links ------------------------------------------------------------------------
+    "OpenTTD Links": "OpenTTD Spoje",
+    "The links of the game's cargo distribution: one cargo from a station to the next one a vehicle "
+    "stops at. For every link the game adds up what its vehicles could carry and what they did carry, "
+    "and plans how much to send over it; the game's own link graph shows the same numbers. The "
+    "filters choose the cargo and the stations at either end. Needs the savegame reader "
+    "(OTTD_SAVE_DIR), with a map (OTTD_MAP_DIR) for the map.":
+        "Spoje herní distribuce nákladu: jeden náklad ze stanice do další, kde vozidlo zastaví. U každého "
+        "spoje hra sčítá, kolik by jeho vozidla uvezla a kolik opravdu odvezla, a plánuje, kolik po něm "
+        "pošle; stejná čísla ukazuje herní graf toku nákladu. Filtry vybírají náklad a stanice na "
+        "kterémkoli konci. Vyžaduje čtení uložených her (OTTD_SAVE_DIR), pro mapu i s mapou (OTTD_MAP_DIR).",
+    "Links between the selected stations for the selected cargo. There and back are two links.":
+        "Spoje mezi vybranými stanicemi pro vybraný náklad. Tam a zpět jsou dva spoje.",
+    "Overloaded": "Přetížené",
+    "Links that carried, or are planned to carry, all their vehicles can hold or more. The game "
+    "hands out all the cargo there is, whether it fits or not: what does not fit waits.":
+        "Spoje, které odvezly nebo mají podle plánu odvézt všechno, co jejich vozidla uvezou, nebo víc. "
+        "Hra rozdělí veškerý náklad, ať se vejde, nebo ne: co se nevejde, čeká.",
+    "Nearly full": "Téměř plné",
+    "Links loaded to 80 % or more, with a little room left.":
+        "Spoje vytížené na 80 % a víc, kde ještě trochu místa zbývá.",
+    "Carrying nothing": "Nic nevozí",
+    "Links whose vehicles carried nothing over the last months. Vehicles that bring cargo one way "
+    "return over such a link.":
+        "Spoje, jejichž vozidla za poslední měsíce nic neodvezla. Po takovém spoji se vracejí vozidla, "
+        "která vozí náklad jedním směrem.",
+    "What the selected links carried, as a share of what their vehicles could have carried.":
+        "Kolik vybrané spoje odvezly, jako podíl toho, co by jejich vozidla uvezla.",
+    "Units of the selected cargo that wait at the selected stations for any station: the game has "
+    "planned no way for them, and the next vehicle of any line takes them.":
+        "Jednotky vybraného nákladu, které ve vybraných stanicích čekají na libovolnou stanici: hra pro "
+        "ně nenaplánovala trasu a vezme je nejbližší vozidlo kterékoli linky.",
+    "Distribution": "Distribuce",
+    "Manual": "Ruční",
+    "Asymmetric": "Asymetrická",
+    "Symmetric": "Symetrická",
+    "Mixed": "Smíšená",
+    "Unknown": "Neznámá",
+    "How the game hands cargo out among destinations (the Cargo distribution settings): manually, "
+    "asymmetrically or symmetrically. Mixed when passengers, mail, valuables and the other cargo "
+    "are not all set alike. With manual distribution the game plans nothing and no cargo waits for "
+    "a particular station.":
+        "Jak hra rozděluje náklad mezi cíle (nastavení Distribuce nákladu): ručně, asymetricky nebo "
+        "symetricky. Smíšená, když cestující, pošta, cennosti a ostatní náklad nejsou nastaveny stejně. "
+        "Při ruční distribuci hra nic neplánuje a žádný náklad nečeká na konkrétní stanici.",
+    "Most loaded links": "Nejvytíženější spoje",
+    "The 12 links with the most to carry for what their vehicles hold: the larger of what they "
+    "carried and what the game plans to send, as a share of their capacity. Above 100 % cargo is "
+    "left waiting.":
+        "12 spojů, které mají odvézt nejvíc v poměru k tomu, co jejich vozidla uvezou: větší z toho, co "
+        "odvezly, a toho, co hra plánuje poslat, jako podíl jejich kapacity. Nad 100 % náklad zůstává čekat.",
+    "Every link, the most loaded first. Capacity is what the vehicles that travelled the link could "
+    "have carried in a month, Carried what they did carry and Planned what the game plans to send "
+    "over it; Load is the larger of the last two as a share of the capacity, which is what the "
+    "game's link graph colours the link by. Waiting is what waits at the first station for exactly "
+    "this link, and Days how long the vehicles take.":
+        "Každý spoj, od nejvytíženějšího. Kapacita je, kolik by vozidla, která spoj projela, uvezla za "
+        "měsíc, Přepraveno kolik opravdu odvezla a Plán kolik hra plánuje po spoji poslat; Vytížení je "
+        "větší z posledních dvou jako podíl kapacity, podle čehož spoj barví herní graf toku nákladu. "
+        "Čeká je to, co v první stanici čeká právě na tento spoj, a Dní, jak dlouho vozidlům cesta trvá.",
+    "Links on the map": "Spoje na mapě",
+    "The selected links, straight from station to station and coloured like the game's own link "
+    "graph: red ones have more to carry than fits, amber ones are nearly full. A line stands for "
+    "both directions and takes the colour of the fuller one; the dot a third of the way along tells "
+    "about the link that starts at the nearer station. Circles are the stations: the larger, the "
+    "more is waiting.":
+        "Vybrané spoje, rovně od stanice ke stanici a obarvené jako herní graf toku nákladu: červené "
+        "mají odvézt víc, než se vejde, oranžové jsou téměř plné. Čára platí pro oba směry a má barvu "
+        "toho plnějšího; tečka ve třetině cesty patří spoji, který začíná v bližší stanici. Kolečka "
+        "jsou stanice: čím větší, tím víc tam čeká.",
+    "Waiting without a route": "Čeká bez trasy",
+    "Cargo that waits for any station, the largest piles first: the game has planned no way for it, "
+    "because the station has no link for the cargo yet or the plan is not finished. The next "
+    "vehicle of any line takes it. Waiting is all of that cargo at the station.":
+        "Náklad, který čeká na libovolnou stanici, od největších hromad: hra pro něj nenaplánovala "
+        "trasu, protože stanice pro ten náklad ještě nemá spoj nebo plán není hotový. Vezme ho nejbližší "
+        "vozidlo kterékoli linky. Čeká je všechen takový náklad ve stanici.",
+    "Carried and planned against capacity": "Přepraveno a plán proti kapacitě",
+    "What the selected links could carry in a month, what they carried and what the game plans to "
+    "send over them, added up at each snapshot.":
+        "Kolik by vybrané spoje uvezly za měsíc, kolik odvezly a kolik hra plánuje po nich poslat, "
+        "sečteno v každém snímku.",
+
+    # ---- Capacity, with cargo distribution ---------------------------------------------
+    "Where a line needs more vehicles and where it has more than it fills, for a game with cargo "
+    "distribution. Cargo there waits for one particular next station, so every line is set against "
+    "what waits for the links it serves: from each of its stops to the next. How full its vehicles "
+    "travel is what the game measured on those links over the last months. Needs the savegame reader "
+    "(OTTD_SAVE_DIR).":
+        "Kde linka potřebuje víc vozidel a kde jich má víc, než naplní, pro hru s distribucí nákladu. "
+        "Náklad v ní čeká na jednu konkrétní další stanici, takže se každá linka porovná s tím, co čeká "
+        "na spoje, které obsluhuje: z každé její zastávky do další. Jak plná její vozidla jezdí, je to, "
+        "co hra na těch spojích naměřila za poslední měsíce. Vyžaduje čtení uložených her (OTTD_SAVE_DIR).",
+    "Lines with 5 or more loads of their whole fleet waiting for their links.":
+        "Linky, na jejichž spoje čeká aspoň pětinásobek toho, co uvezou všechna jejich vozidla dohromady.",
+    "Lines with at least a whole fleet's load waiting for their links, or with a stop rated below 38 % "
+    "for their cargo.":
+        "Linky, na jejichž spoje čeká aspoň tolik, kolik uvezou všechna jejich vozidla dohromady, nebo se "
+        "zastávkou hodnocenou pro jejich náklad pod 38 %.",
+    "Lines with several vehicles, less than 10 % of a fleet's load waiting, every stop rated 62 % or "
+    "better and less than 30 % of the capacity of their links used over the last months.":
+        "Linky s více vozidly, kde čeká méně než 10 % toho, co vozidla uvezou, každá zastávka je "
+        "hodnocena aspoň 62 % a z kapacity jejich spojů se za poslední měsíce využilo méně než 30 %.",
+    "Share of the capacity of the links of these lines that was used over the last months, as the "
+    "game's link graph has it. Vehicles that carry cargo one way and return empty cannot get much "
+    "above half.":
+        "Podíl kapacity spojů těchto linek, který se za poslední měsíce využil, jak ho vede herní graf "
+        "toku nákladu. Vozidla, která vozí náklad jedním směrem a vracejí se prázdná, se nedostanou o "
+        "moc výš než na polovinu.",
+    "The line with the most cargo waiting for its links for what its vehicles hold.":
+        "Linka, na jejíž spoje čeká nejvíc nákladu v poměru k tomu, co její vozidla uvezou.",
+    "The line with several vehicles that used the least of the capacity of its links.":
+        "Linka s více vozidly, která z kapacity svých spojů využila nejméně.",
+    "The 12 lines with the most cargo waiting for their links, counted in loads of all their "
+    "vehicles together: at 2 the whole fleet would have to load twice to clear what waits now.":
+        "12 linek, na jejichž spoje čeká nejvíc nákladu, počítáno v násobcích toho, co uvezou všechna "
+        "jejich vozidla dohromady: při hodnotě 2 by všechna vozidla musela naložit dvakrát, aby odvezla, "
+        "co teď čeká.",
+    "Every line and cargo, the ones that need vehicles first. Waiting adds up what waits for the "
+    "links of the line, from each stop to the next, and its part of the cargo at its stops that "
+    "waits for any station; No route is that part. What several lines could take is split between "
+    "them by what their vehicles hold. Fleet loads is all of it in loads of the line's vehicles "
+    "together. In use is what the game measured on the links over the last months, and Planned what "
+    "the game plans to send over them, both as a share of their capacity: above 100 % the game "
+    "hands the line more than it can carry.":
+        "Každá linka a náklad, nejdřív ty, které potřebují vozidla. Čeká sčítá, co čeká na spoje linky, "
+        "z každé zastávky do další, a její díl nákladu, který na jejích zastávkách čeká na libovolnou "
+        "stanici; Bez trasy je tento díl. Co by mohlo odvézt víc linek, se mezi ně dělí podle toho, "
+        "kolik jejich vozidla uvezou. Násobek kapacity je to všechno v násobcích toho, co uvezou vozidla "
+        "linky dohromady. Využito je, co hra na spojích naměřila za poslední měsíce, a Plán, kolik hra "
+        "plánuje po nich poslat, obojí jako podíl jejich kapacity: nad 100 % hra lince přiděluje víc, "
+        "než uveze.",
+    "Emptiest links": "Nejprázdnější spoje",
+    "The 12 lines with several vehicles that used the least of the capacity of their links over "
+    "the last months. A link several lines serve counts for each of them.":
+        "12 linek s více vozidly, které z kapacity svých spojů za poslední měsíce využily nejméně. Spoj, "
+        "který obsluhuje víc linek, se počítá každé z nich.",
+    "Links of these lines": "Spoje těchto linek",
+    "Every link of each line, from a stop to the next, with what waits for it at the first of the "
+    "two, the largest piles first. For this line is the part that falls to the line when other lines "
+    "serve the link too. Load is the larger of what the link carried and what the game plans to "
+    "send over it, as a share of its capacity: the colour the game's own link graph gives it.":
+        "Každý spoj každé linky, ze zastávky do další, s tím, co na něj v první z nich čeká, od "
+        "největších hromad. Pro tuto linku je část, která na linku připadá, když spoj obsluhují i jiné "
+        "linky. Vytížení je větší z toho, co spoj odvezl, a toho, co hra plánuje po něm poslat, jako "
+        "podíl jeho kapacity: barva, jakou mu dává herní graf toku nákladu.",
+
+    # ---- Line, with cargo distribution --------------------------------------------------
+    "Waiting for its links": "Čeká na její spoje",
+    "What waits at each of its stops for the next stop of the line at each snapshot, of the cargo the "
+    "line carries. Cargo that waits there for another line is not counted. A pile that keeps growing "
+    "needs more or bigger vehicles.":
+        "Co na každé její zastávce čeká v každém snímku na další zastávku linky, z nákladu, který linka "
+        "vozí. Náklad, který tam čeká na jinou linku, se nepočítá. Hromada, která stále roste, potřebuje "
+        "víc vozidel nebo větší.",
+    "Every link of the line, from a stop to the next: what waits for it, and what its vehicles could "
+    "carry, did carry and are planned to carry in a month, as the game's link graph has it. Load is "
+    "the larger of carried and planned as a share of the capacity. Other lines that serve the same "
+    "link are in these numbers too.":
+        "Každý spoj linky, ze zastávky do další: co na něj čeká a kolik by jeho vozidla za měsíc uvezla, "
+        "kolik odvezla a kolik mají podle plánu odvézt, jak to vede herní graf toku nákladu. Vytížení je "
+        "větší z přepraveného a plánu jako podíl kapacity. V těchto číslech jsou i jiné linky, které "
+        "obsluhují stejný spoj.",
+
+    # ---- Station, with cargo distribution ------------------------------------------------
+    "One station in detail, for a game with cargo distribution: what waits there and for which next "
+    "station, how it is rated for each cargo and which lines call there. Choose the station above, "
+    "or click a station on another dashboard. Needs the savegame reader (OTTD_SAVE_DIR), with a map "
+    "(OTTD_MAP_DIR) for the map.":
+        "Jedna stanice podrobně, pro hru s distribucí nákladu: co tam čeká a na kterou další stanici, jak "
+        "je hodnocena pro každý náklad a které linky tam jezdí. Stanici vyber nahoře, nebo klikni na "
+        "stanici na jiném dashboardu. Vyžaduje čtení uložených her (OTTD_SAVE_DIR), pro mapu i s mapou "
+        "(OTTD_MAP_DIR).",
+    "Units that wait for any station: the game has planned no way for them, and the next vehicle "
+    "of any line takes them.":
+        "Jednotky, které čekají na libovolnou stanici: hra pro ně nenaplánovala trasu a vezme je "
+        "nejbližší vozidlo kterékoli linky.",
+    "Every cargo the station handles. Of what waits, Transfer came from another station and changes "
+    "vehicles here, and No route waits for any station. Per month is what arrives here to be carried "
+    "away, as the game's link graph counts it, and Since pickup the days since a vehicle last loaded "
+    "the cargo.":
+        "Každý náklad, který stanice odbavuje. Z toho, co čeká, přijel Přestup z jiné stanice a tady "
+        "přestupuje a Bez trasy čeká na libovolnou stanici. Za měsíc je, kolik sem přibude k odvezení, "
+        "jak to počítá herní graf toku nákladu, a Od naložení jsou dny od chvíle, kdy vozidlo náklad "
+        "naposledy naložilo.",
+    "Per month": "Za měsíc",
+    "Since pickup": "Od naložení",
+    "The lines that have the station in their orders and where their vehicles go from here. A line "
+    "with several cargoes is Mixed. Click a line for its details.":
+        "Linky, které mají stanici ve svých příkazech, a kam jejich vozidla odtud jedou. Linka s více "
+        "náklady má Smíšený. Kliknutím na linku zobrazíš její podrobnosti.",
+    "Where its cargo goes": "Kam míří její náklad",
+    "The links that lead from the station, one for each cargo and next station: what waits for it, "
+    "and what its vehicles could carry, did carry and are planned to carry in a month, as the game's "
+    "link graph has it. Load is the larger of carried and planned as a share of the capacity.":
+        "Spoje, které ze stanice vedou, jeden pro každý náklad a další stanici: co na něj čeká a kolik "
+        "by jeho vozidla za měsíc uvezla, kolik odvezla a kolik mají podle plánu odvézt, jak to vede "
+        "herní graf toku nákladu. Vytížení je větší z přepraveného a plánu jako podíl kapacity.",
+
+    # ---- Stations, with cargo distribution -----------------------------------------------
+    "Every cargo a station handles: how much waits, how the station is rated for it and how long ago a "
+    "vehicle last loaded it. Type lists what the station consists of. Of what waits, Transfer came "
+    "from another station and changes vehicles here, and No route waits for any station: the game has "
+    "planned no way for it.":
+        "Každý náklad, který stanice odbavuje: kolik čeká, jak je pro něj stanice hodnocena a před jakou "
+        "dobou ho vozidlo naposledy naložilo. Typ uvádí, z čeho se stanice skládá. Z toho, co čeká, "
+        "přijel Přestup z jiné stanice a tady přestupuje a Bez trasy čeká na libovolnou stanici: hra pro "
+        "něj nenaplánovala trasu.",
 }

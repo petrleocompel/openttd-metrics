@@ -3,7 +3,7 @@
 
     python grafana-dashboards/generate.py [--currency CZK]
 
-Every dashboard is written four times from the same definition:
+Every dashboard is written once for each set, from the same definition:
 
 * ``multi-company/`` has a *Company* variable, a company column in its tables
   and one chart line per company.
@@ -12,6 +12,10 @@ Every dashboard is written four times from the same definition:
   numbers are added up.
 * ``multi-company-cz/`` and ``single-company-cz/`` are the same two in Czech;
   the texts are in ``czech.py``.
+* ``single-company-cz-cargodist/`` is the Czech single-company set for a game
+  whose cargo distribution is not manual: cargo then waits for one particular
+  next station, and the dashboards that set lines against waiting cargo follow
+  the game's link graph. It has one dashboard more, *Links*.
 
 Each dashboard is 24 x 22 grid units, which is one 1920x1080 screen.
 Edit this file rather than the JSON, or the sets drift apart.
@@ -108,6 +112,10 @@ STATION_CARGO, COMPANY_CARGO = "openttd_station_cargo", "openttd_company_cargo"
 #: What the game offers to pay more for, the vehicle models a company runs and
 #: what it has built on the map.
 SUBSIDY, ENGINE, INFRA = "openttd_subsidy", "openttd_engine", "openttd_infrastructure"
+#: The game's cargo distribution: a link carries one cargo from a station to
+#: the next one a vehicle stops at, and a hop of a line is such a pair of
+#: stations in its orders, so the hops of a line are the links it serves.
+CARGO_LINK, HOP = "openttd_link", "openttd_line_hop"
 #: The fields that hold money, per measurement.
 MONEY_FIELDS = {
     ECON: ["balance", "loan", "income", "value_last_quarter", "value_prev_quarter"],
@@ -137,9 +145,11 @@ BUILT = (("rail", "Rail"), ("road", "Roads"), ("tram", "Tram track"), ("signals"
 # reported that have no such tag; they pass as long as no type is chosen.
 STATION_TYPE = '(if exists r.facilities then r.facilities else "") =~ /(^|\\+)(${stype:regex})(\\+|$)/'
 
-#: The sets of dashboards: (directory, single company, language).
-VARIANTS = (("multi-company", False, "en"), ("single-company", True, "en"),
-            ("multi-company-cz", False, "cs"), ("single-company-cz", True, "cs"))
+#: The sets of dashboards: (directory, single company, language, for a game
+#: with cargo distribution).
+VARIANTS = (("multi-company", False, "en", False), ("single-company", True, "en", False),
+            ("multi-company-cz", False, "cs", False), ("single-company-cz", True, "cs", False),
+            ("single-company-cz-cargodist", True, "cs", True))
 #: The texts of every language but English: language -> module with ``TEXT``
 #: (what the dashboards say), ``CARGO`` and ``INDUSTRIES`` (what the game calls things).
 LANGUAGES = {"cs": czech}
@@ -230,7 +240,7 @@ def localize(measurement: str) -> str:
     if LANG == "en":
         return ""
     columns = []
-    if measurement in (VEH, LINE, LEG, PATH, STATION_CARGO, COMPANY_CARGO, IND, ACC, SUBSIDY):
+    if measurement in (VEH, LINE, LEG, PATH, STATION_CARGO, COMPANY_CARGO, IND, ACC, SUBSIDY, CARGO_LINK):
         columns.append("cargo: cargoName(v: r.cargo)")
     if measurement == IND:
         # A bridge that writes English names calls an industry "<town> <type>";
@@ -246,11 +256,14 @@ def localize(measurement: str) -> str:
 
 #: Set by :func:`build_all`; the dashboard functions below read it.
 SINGLE = False
+#: Set by :func:`build_all`: whether the set is for a game whose cargo
+#: distribution is not manual, where cargo waits for one particular next station.
+CARGODIST = False
 
 
 def variant_suffix() -> str:
     """What sets the uid of a dashboard apart from the same one in another set."""
-    return ("-single" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
+    return ("-single" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}") + ("-cd" if CARGODIST else "")
 
 
 def link_to(dashboard: str, variable: str) -> list[dict]:
@@ -594,6 +607,7 @@ class Dashboard:
             "stype": lambda: custom_variable("stype", "Station type",
                                              [(label, word) for word, label in FACILITIES], True),
             "station": lambda: text_variable("station", "Station or town contains"),
+            "stop": lambda: text_variable("stop", "Station name contains"),
             "line": lambda: text_variable("line", "Line name contains"),
             "vcargo": lambda: tag_variable("vcargo", "Cargo", VEH, "cargo", cargo_names),
             "vehicle": lambda: text_variable("vehicle", "Vehicle or line contains"),
@@ -609,8 +623,11 @@ class Dashboard:
                 ("1 year ago", "1"), ("2 years ago", "2"), ("5 years ago", "5"), ("10 years ago", "10")], False),
             "oneline": lambda: one_of("oneline", "Line", LINE, "vehicles", "line"),
             "onestation": lambda: one_of("onestation", "Station", "openttd_station", "waiting", "station"),
-            "layer": lambda: custom_variable("layer", "Layers", [(label, value) for value, label in LAYERS],
-                                             True, chosen=("stations", "waiting", "routes", "vehicles")),
+            # The links of the cargo distribution take the place of the routes:
+            # both at once are more lines than a map can show.
+            "layer": lambda: custom_variable(
+                "layer", "Layers", [(label, value) for value, label in LAYERS + LINK_LAYERS * CARGODIST], True,
+                chosen=("stations", "waiting", "links" if CARGODIST else "routes", "vehicles")),
             "towncargo": lambda: custom_variable("towncargo", "Towns by",
                                                  [("Passengers", "Passengers"), ("Mail", "Mail")], False),
             "vehby": lambda: custom_variable("vehby", "Vehicles by", [
@@ -630,7 +647,8 @@ class Dashboard:
         variables += [known[name]() for name in self.variables if name != "nocompany"]
 
         suffix = variant_suffix()
-        tag = "openttd" + ("-single-company" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
+        tag = ("openttd" + ("-single-company" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
+               + ("-cargodist" if CARGODIST else ""))
         return {
             "uid": self.name + suffix, "title": L(self.title), "tags": [tag],
             "description": L(self.description),
@@ -927,9 +945,14 @@ def stations():
            "Stations of the selected type that handle the selected cargo.", no_value="0")
     d.stat("Waiting now", 3, waiting + "  |> sum()\n",
            "Units of the selected cargo waiting at the selected stations.", unit="short", no_value="0")
-    d.stat("Passengers waiting", 6, now(["waiting"], ' and r.cargo == "Passengers"') + "  |> sum()\n",
-           "Passengers waiting at the selected stations. Zero when the Cargo filter excludes passengers.",
-           unit="short", no_value="0")
+    if CARGODIST:
+        d.stat("Without a route", 6, now(["unrouted"]) + "  |> sum()\n",
+               "Units of the selected cargo that wait for any station: the game has planned no way for "
+               "them, and the next vehicle of any line takes them.", unit="short", no_value="0")
+    else:
+        d.stat("Passengers waiting", 6, now(["waiting"], ' and r.cargo == "Passengers"') + "  |> sum()\n",
+               "Passengers waiting at the selected stations. Zero when the Cargo filter excludes passengers.",
+               unit="short", no_value="0")
     d.stat("Fullest station", 9,
            waiting + per_station + '  |> sort(columns: ["_value"], desc: true)\n  |> limit(n: 1)\n'
            '  |> keep(columns: ["station"])\n',
@@ -951,18 +974,24 @@ def stations():
            + f'  |> map(fn: (r) => ({{{place}, {quoted("Waiting")}: r._value}}))\n',
            "The 12 largest piles. A pile that keeps growing needs more or bigger vehicles.",
            "place", unit="short", minimum=0)
+    # With cargo distribution the table also says what of the pile changes
+    # vehicles here and what the game has planned no way for.
+    routes = [("transfer", "Transfer", "short", width(85)), ("unrouted", "No route", "short", width(90))]
     d.table(
         "Stations and cargo", 9, 3, 15, 10,
-        pivoted(STATION_CARGO, ["waiting", "rating", "days_since_pickup"],
+        pivoted(STATION_CARGO, ["waiting", "rating", "days_since_pickup"] + [c[0] for c in routes] * CARGODIST,
                 ["company_name", "station", "facilities", "town", "cargo"], CARGO, where=chosen)
         + "  |> map(fn: (r) => ({r with facilities: facilityNames(v: r.facilities)}))\n"
           '  |> sort(columns: ["waiting"], desc: true)\n',
         "Every cargo a station handles: how much waits, how the station is rated for it and how long ago a "
-        "vehicle last loaded it. Type lists what the station consists of.",
+        "vehicle last loaded it. Type lists what the station consists of."
+        + (" Of what waits, Transfer came from another station and changes vehicles here, and No route "
+           "waits for any station: the game has planned no way for it." if CARGODIST else ""),
         [("station", "Station", None, link("openttd-station", "onestation")),
          ("facilities", "Type", None, width(190)),
          ("town", "Town", None, width(120)), ("cargo", "Cargo", None, width(110)),
-         ("waiting", "Waiting", "short", width(85)), ("rating", "Rating", "percent", gauge(RATING_STEPS)),
+         ("waiting", "Waiting", "short", width(85))] + routes * CARGODIST
+        + [("rating", "Rating", "percent", gauge(RATING_STEPS)),
          ("days_since_pickup", "Days since pickup", "none", width(140) + color_text(
              [{"color": "text", "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}])),
          ("company_name", "Company", None, None)])
@@ -1703,6 +1732,8 @@ MAP_ZOOM = 4
 LAYERS = (("stations", "Stations"), ("waiting", "Waiting heat map"), ("towns", "Towns"),
           ("industries", "Industries"), ("routes", "Line routes"), ("vehicles", "Vehicles"),
           ("traffic", "Traffic heat map"))
+#: The layer only a game with cargo distribution has.
+LINK_LAYERS = (("links", "Cargo links"),)
 #: The columns that place a row: a point, or both ends of a line.
 POINT = ("lon", "lat")
 LINE_ENDS = ("from_lon", "from_lat", "to_lon", "to_lat")
@@ -1889,6 +1920,41 @@ def vehicles_layer(layer=None, extra=TYPE, by='"${vehby}"'):
                               ("Reliability", "r.reliability"), ("Years left", "r.left"), ("Now", "r.now")])}
 
 
+def link_lines(layer=None, extra=CARGO, only=""):
+    """The links of the cargo distribution as lines from station to station,
+    one for both directions and all cargo: the fullest of them colours it."""
+    ends = ", ".join(f"{column}: r.{column}" for column in LINE_ENDS)
+    return (NEWEST_TIME + link_rows(extra, only, at=LINE_ENDS) + on_layer(layer)
+            + "  |> map(fn: (r) => ({r with pair: if r.origin < r.destination then"
+              ' r.origin + "|" + r.destination else r.destination + "|" + r.origin}))\n'
+            + folded(["pair"], {"load": 0.0, **{column: "0.0" for column in LINE_ENDS}},
+                     {"load": "if r.load > accumulator.load then r.load else accumulator.load",
+                      **{column: f"r.{column}" for column in LINE_ENDS}})
+            + f"  |> map(fn: (r) => ({{{quoted('Load')}: r.load, {ends}}}))\n")
+
+
+def link_dots(layer=None, extra=CARGO, only=""):
+    """Every link at a third of its way, where the bridge puts the dot that
+    tells about it: all its cargo in one row, with the load of the fullest."""
+    return (NEWEST_TIME + link_rows(extra, only, at=POINT) + on_layer(layer) + in_language()
+            + folded(["company_name", "origin", "destination"],
+                     {"load": 0.0, "waiting": 0, "lon": 0.0, "lat": 0.0, "cargo": '""'},
+                     {"load": "if r.load > accumulator.load then r.load else accumulator.load",
+                      "waiting": "accumulator.waiting + r.waiting", "lon": "r.lon", "lat": "r.lat",
+                      "cargo": 'if accumulator.cargo == "" then r.cargo else accumulator.cargo + ", " + r.cargo'}))
+
+
+def link_layers(layer=None, extra=CARGO, only=""):
+    """The two layers of a map that show the links: the lines, and the dots that tell about them."""
+    return [
+        {"kind": "lines", "name": "Cargo links", "config": marker("circle", None, "Load", 5, 5, 1, stroke=3),
+         "query": link_lines(layer, extra, only)},
+        {"kind": "markers", "name": "Links", "config": marker("circle", None, "Load", 5, 5, 1),
+         "query": link_dots(layer, extra, only)
+                  + shown([("From", "r.origin"), ("To", "r.destination"), ("Cargo", "r.cargo"),
+                           ("Load", "r.load"), ("Waiting", "float(v: r.waiting)")])}]
+
+
 def map_fields():
     """How the columns the layers of a map show are drawn and written, by name."""
     def unit(name):
@@ -1909,6 +1975,8 @@ def map_fields():
         (L("Share"), [unit("percentunit"), {"id": "min", "value": 0}, {"id": "max", "value": 1}]
          + by_steps(SHARE_STEPS)),
         (L("State"), [{"id": "mappings", "value": state_names()}] + by_steps(STATE_STEPS)),
+        # The load of a link, which only a game with cargo distribution shows.
+        *([(L("Load"), [unit("percentunit"), {"id": "min", "value": 0}] + by_steps(LOAD_STEPS))] * CARGODIST),
         (L("Profit last year"), [unit(MONEY)]), (L("Reliability"), [unit("percent")]),
         (L("Years left"), [{"id": "decimals", "value": 1}]),
         (L("Produced per year"), [unit("short")]), (L("Generated per year"), [unit("short")]),
@@ -1998,7 +2066,7 @@ def world_map():
                   + shown([("Waiting", "r.waiting")])},
         {"kind": "heatmap", "name": "Traffic heat map", "config": heat("Vehicles", 9),
          "query": placed(VEH, ["capacity"], "traffic", TYPE) + shown([("Vehicles", "1.0")])},
-        routes_layer("routes"), legs_layer("routes"),
+        routes_layer("routes"), legs_layer("routes"), *(link_layers("links") if CARGODIST else []),
         {"kind": "markers", "name": "Industries", "config": marker("triangle", "Produced per year", "Share", 5, 16),
          "query": industry_points("industries")
                   + shown([("Industry", "r.industry"), ("Cargo", "r.cargo"),
@@ -2019,9 +2087,13 @@ def world_map():
         "industries: the larger, the more they produce; red ones have nothing carried away, amber ones "
         "less than half. Stars are vehicles, coloured by what Vehicles by says. Lines are the routes: along "
         "the rails and roads from each stop of a line to the next, straight for ships and aircraft. Red "
-        "ones lost money last year, amber ones have a losing vehicle or are too new to judge. The heat "
-        "maps show where cargo piles up and where vehicles crowd. Point at anything for its numbers, at "
-        "the dot on a route for the line; scroll to zoom.",
+        "ones lost money last year, amber ones have a losing vehicle or are too new to judge. "
+        + ("Cargo links are the links of the game's cargo distribution, straight from a station to the "
+           "next one a vehicle stops at, coloured like the game's own link graph: red ones have more to "
+           "carry than fits, amber ones are nearly full. The dot a third of the way along tells about the "
+           "link that starts at the nearer station. " if CARGODIST else "")
+        + "The heat maps show where cargo piles up and where vehicles crowd. Point at anything for its "
+          "numbers, at the dot on a route for the line; scroll to zoom.",
         layers, map_fields())
 
     # --- the lists beside it ------------------------------------------------
@@ -2162,7 +2234,112 @@ def line_loads(chosen):
                 "  }))\n"))
 
 
+#: What a link is coloured by: the larger of what it carried and what the game
+#: plans to send over it, as a share of what its vehicles could have carried.
+LOAD_STEPS = [{"color": OK, "value": None}, {"color": AMBER, "value": 0.8}, {"color": RED, "value": 1}]
+#: From this load on a link has more to carry than fits, and from this one little room is left.
+OVERLOADED, NEARLY_FULL = 1.0, 0.8
+LINK_FIELDS = ["capacity", "usage", "planned", "waiting", "travel_days", "linked"]
+
+
+def in_language():
+    """Flux that puts the cargo of rows read with :func:`newest` into the dashboard's language."""
+    return "" if LANG == "en" else f"  |> map(fn: (r) => ({{r with cargo: {cargo_of()}}}))\n"
+
+
+def link_rows(extra="", only="", company=True, at=()):
+    """The links the game has in the newest snapshot, after ``NEWEST_TIME``: a
+    row each, with ``load``, what the game's link graph overlay colours it by,
+    and ``full``, the share of its capacity that was used. ``only`` is a
+    condition on the stations at its ends, ``at`` the columns that place it on
+    the map."""
+    placed_at = "".join(f" and exists r.{column}" for column in at)
+    return (newest(CARGO_LINK, LINK_FIELDS + list(at), extra, company)
+            + f"  |> filter(fn: (r) => r.linked == 1{placed_at}{' and (' + only + ')' if only else ''})\n"
+            + "  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n"
+              "  |> map(fn: (r) => ({r with\n"
+              "      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n"
+              "      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n"
+              "  }))\n")
+
+
+def line_links(chosen):
+    """What :func:`line_loads` is for a game with cargo distribution, where
+    cargo waits for one particular next station. Flux that defines ``carried``,
+    a row for every link a line serves with what waits for it, and ``loads``,
+    a row per line and cargo.
+
+    A line is tied to the links by its hops and to the cargo by its vehicles.
+    What waits for a link several lines serve is split between them by what
+    their vehicles hold, and so is the cargo at their stops that waits for
+    any station."""
+    line = ["company_name", "line", "cargo"]
+    lowest = "if r.rating < accumulator.rating then r.rating else accumulator.rating"
+    numbers = {"vehicle_type": '""', "vehicles": 0, "capacity": 0, "load": 0, "routed": 0.0, "room": 0,
+               "usage": 0, "planned": 0, "busy": 0.0, "loose": 0.0, "rating": -1}
+    return (
+        NEWEST_TIME
+        + let("fleet", newest(VEH, ["capacity", "load"], chosen)
+              + folded(["company_name", "vehicle_type"] + line[1:], {"vehicles": 0, "capacity": 0, "load": 0},
+                       {"vehicles": "accumulator.vehicles + 1", **summed("capacity", "load")})
+              + "  |> filter(fn: (r) => r.capacity > 0)\n")
+        + let("hops", newest(HOP, ["vehicles"], chosen)
+              + '  |> keep(columns: ["company_name", "line", "origin", "destination"])\n')
+        # A link is known by its stations and cargo alone, whoever owns them.
+        + let("links", link_rows(company=False)
+              + '  |> keep(columns: ["origin", "destination", "cargo", "capacity", "usage", "planned", "waiting",'
+                ' "load"])\n'
+                '  |> rename(columns: {capacity: "room", waiting: "queued", load: "busy"})\n')
+        + let("served", 'join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: ["company_name", "line"]),'
+                        ' link: links}, on: ["origin", "destination", "cargo"])\n')
+        + let("sharing", 'served\n  |> group(columns: ["origin", "destination", "cargo"])\n'
+                         '  |> sum(column: "capacity")\n  |> group()\n  |> rename(columns: {capacity: "serving"})\n')
+        + let("carried", 'join(tables: {link: served, all: sharing}, on: ["origin", "destination", "cargo"])\n'
+                         "  |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity)"
+                         " / float(v: r.serving)}))\n")
+        # What waits for any station is taken by whichever line comes first.
+        + let("calls", 'hops\n  |> group(columns: ["company_name", "line", "origin"])\n  |> limit(n: 1)\n'
+                       "  |> group()\n"
+                       "  |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n")
+        + let("piles", newest(STATION_CARGO, ["unrouted", "rating"], company=False)
+              + '  |> keep(columns: ["station", "cargo", "unrouted", "rating"])\n')
+        + let("stops", 'join(tables: {stop: join(tables: {call: calls, pile: piles}, on: ["station"]), fleet: fleet},'
+                       f" on: {json.dumps(line)})\n")
+        + let("calling", 'stops\n  |> group(columns: ["station", "cargo"])\n  |> sum(column: "capacity")\n'
+                         '  |> group()\n  |> rename(columns: {capacity: "serving"})\n')
+        + let("spread", 'join(tables: {stop: stops, all: calling}, on: ["station", "cargo"])\n'
+                        "  |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity)"
+                        " / float(v: r.serving)}))\n")
+        + let("routed", "carried\n" + folded(
+            line, {"routed": 0.0, "room": 0, "usage": 0, "planned": 0, "busy": 0.0},
+            {"routed": "accumulator.routed + r.share", **summed("room", "usage", "planned"),
+             "busy": "if r.busy > accumulator.busy then r.busy else accumulator.busy"}))
+        + let("unrouted", "spread\n" + folded(
+            line, {"loose": 0.0, "rating": 1000}, {"loose": "accumulator.loose + r.share", "rating": lowest}))
+        + let("loads", "union(tables: [fleet, routed, unrouted])\n" + folded(line, numbers, whichever(*numbers))
+              + "  |> filter(fn: (r) => r.vehicles > 0)\n"
+                "  |> map(fn: (r) => ({r with\n"
+                "      waiting: r.routed + r.loose,\n"
+                "      fills: (r.routed + r.loose) / float(v: r.capacity),\n"
+                # What the game measured on the links over months says more
+                # than the one moment of the snapshot.
+                "      use: if r.room > 0 then float(v: r.usage) / float(v: r.room)"
+                " else float(v: r.load) / float(v: r.capacity),\n"
+                "      plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n"
+                f"      cargo: {cargo_of()},\n"
+                "  }))\n"
+                "  |> map(fn: (r) => ({r with\n"
+                f"      verdict: if r.fills >= {FAR_BEHIND_LOADS} then 0\n"
+                f"          else if r.fills >= {BEHIND_LOADS} or (r.rating >= 0 and r.rating < {BEHIND_RATING}) then 1\n"
+                f"          else if r.vehicles > 1 and r.fills < {SPARE_LOADS} and r.use < {SPARE_USE}"
+                f" and r.rating >= {SPARE_RATING} then 3 else 2,\n"
+                '      place: r.line + " · " + r.cargo,\n'
+                "  }))\n"))
+
+
 def capacity():
+    if CARGODIST:
+        return capacity_of_links()
     d = Dashboard(
         "openttd-capacity", "OpenTTD Capacity",
         "Where a line needs more vehicles and where it has more than it fills. Every line is set against "
@@ -2257,6 +2434,123 @@ def capacity():
          ("share", "For this line", "short", width(125)),
          ("rating", "Rating", "percent", gauge(RATING_STEPS)),
          ("days_since_pickup", "Days since pickup", "none", width(145))])
+    d.timeseries(
+        "Capacity in use", 19, 13, 5, 9,
+        source(LINE, ["load", "capacity"], chosen) + WINDOW
+        + '  |> group(columns: ["_time", "vehicle_type", "_field"])\n  |> sum()\n  |> group()\n'
+          '  |> pivot(rowKey: ["_time", "vehicle_type"], columnKey: ["_field"], valueColumn: "_value")\n'
+          "  |> map(fn: (r) => ({_time: r._time, vehicle_type: transport(v: r.vehicle_type),\n"
+          "      _value: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0}))\n"
+        + wide("vehicle_type"),
+        "Share of the capacity of the selected lines that was loaded at each snapshot, by vehicle type.",
+        unit="percentunit", colors=TYPE_COLORS, minimum=0, maximum=1)
+    return d
+
+
+def capacity_of_links():
+    """The Capacity dashboard of a game with cargo distribution."""
+    d = Dashboard(
+        "openttd-capacity", "OpenTTD Capacity",
+        "Where a line needs more vehicles and where it has more than it fills, for a game with cargo "
+        "distribution. Cargo there waits for one particular next station, so every line is set against "
+        "what waits for the links it serves: from each of its stops to the next. How full its vehicles "
+        "travel is what the game measured on those links over the last months. Needs the savegame reader "
+        "(OTTD_SAVE_DIR).", ["type", "line"])
+    chosen = TYPE + ' and r.line =~ /(?i)${line:regex}/'
+    loads = line_links(chosen)
+    verdicts = [{"type": "value", "options": {
+        str(value): {"text": L(text), "color": color, "index": value}
+        for value, (text, color) in enumerate(VERDICTS)}}]
+    no_rating = [{"type": "value", "options": {"-1": {"text": "–", "index": 0}}}]
+    top = '  |> sort(columns: ["{}"], desc: {})\n  |> limit(n: {})\n'
+
+    d.stat("Lines and cargoes", 0, loads + 'loads\n  |> count(column: "vehicles")\n',
+           "Lines with vehicles that carry something, counted once for every cargo they carry.", no_value="0")
+    d.stat("Far behind", 3,
+           loads + 'loads\n  |> filter(fn: (r) => r.verdict == 0)\n  |> count(column: "vehicles")\n',
+           f"Lines with {FAR_BEHIND_LOADS:.0f} or more loads of their whole fleet waiting for their links.",
+           no_value="0", thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
+    d.stat("Too few vehicles", 6,
+           loads + 'loads\n  |> filter(fn: (r) => r.verdict == 1)\n  |> count(column: "vehicles")\n',
+           f"Lines with at least a whole fleet's load waiting for their links, or with a stop rated below "
+           f"{BEHIND_RATING} % for their cargo.", no_value="0",
+           thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
+    d.stat("Could spare some", 9,
+           loads + 'loads\n  |> filter(fn: (r) => r.verdict == 3)\n  |> count(column: "vehicles")\n',
+           f"Lines with several vehicles, less than {SPARE_LOADS * 100:.0f} % of a fleet's load waiting, every "
+           f"stop rated {SPARE_RATING} % or better and less than {SPARE_USE * 100:.0f} % of the capacity of "
+           "their links used over the last months.",
+           no_value="0", thresholds=[{"color": "text", "value": None}, {"color": BLUE, "value": 1}])
+    d.stat("In use", 12,
+           loads + "loads\n" + folded([], {"usage": 0, "room": 0}, summed("usage", "room"))
+           + "  |> map(fn: (r) => ({_value: if r.room > 0 then float(v: r.usage) / float(v: r.room) else 0.0}))\n",
+           "Share of the capacity of the links of these lines that was used over the last months, as the "
+           "game's link graph has it. Vehicles that carry cargo one way and return empty cannot get much "
+           "above half.", unit="percentunit", decimals=0)
+    d.stat("Furthest behind", 15,
+           loads + "loads\n" + top.format("fills", "true", 1) + '  |> keep(columns: ["place"])\n',
+           "The line with the most cargo waiting for its links for what its vehicles hold.", text_field="place")
+    d.stat("Emptiest", 18,
+           loads + "loads\n  |> filter(fn: (r) => r.vehicles > 1)\n" + top.format("use", "false", 1)
+           + '  |> keep(columns: ["place"])\n',
+           "The line with several vehicles that used the least of the capacity of its links.",
+           text_field="place")
+    d.snapshot_age()
+
+    d.bars("Most waiting for what the line holds", 0, 3, 7, 10,
+           loads + "loads\n" + top.format("fills", "true", 12)
+           + f'  |> map(fn: (r) => ({{place: r.place, {quoted("Fleet loads waiting")}: r.fills}}))\n',
+           "The 12 lines with the most cargo waiting for their links, counted in loads of all their "
+           "vehicles together: at 2 the whole fleet would have to load twice to clear what waits now.",
+           "place", decimals=1, minimum=0,
+           thresholds=[{"color": BLUE, "value": None}, {"color": AMBER, "value": BEHIND_LOADS},
+                       {"color": RED, "value": FAR_BEHIND_LOADS}])
+    d.table(
+        "Lines and what waits for them", 7, 3, 17, 10,
+        loads + 'loads\n  |> sort(columns: ["fills"], desc: true)\n  |> sort(columns: ["verdict"])\n',
+        "Every line and cargo, the ones that need vehicles first. Waiting adds up what waits for the "
+        "links of the line, from each stop to the next, and its part of the cargo at its stops that "
+        "waits for any station; No route is that part. What several lines could take is split between "
+        "them by what their vehicles hold. Fleet loads is all of it in loads of the line's vehicles "
+        "together. In use is what the game measured on the links over the last months, and Planned what "
+        "the game plans to send over them, both as a share of their capacity: above 100 % the game "
+        "hands the line more than it can carry.",
+        [("line", "Line", None, link("openttd-line", "oneline")),
+         ("cargo", "Cargo", None, width(95)), ("vehicles", "Veh.", "none", width(55)),
+         ("capacity", "Capacity", "short", width(90)),
+         ("use", "In use", "percentunit", width(80) + [{"id": "decimals", "value": 0}]),
+         ("plan", "Planned", "percentunit", width(95) + [{"id": "decimals", "value": 0}] + color_text(
+             [{"color": "text", "value": None}, {"color": AMBER, "value": OVERLOADED}])),
+         ("waiting", "Waiting", "short", width(85)), ("loose", "No route", "short", width(95)),
+         ("fills", "Fleet loads", "none", width(150) + [{"id": "decimals", "value": 1}] + color_text(
+             [{"color": "text", "value": None}, {"color": AMBER, "value": BEHIND_LOADS},
+              {"color": RED, "value": FAR_BEHIND_LOADS}])),
+         ("rating", "Lowest rating", "percent",
+          gauge(RATING_STEPS) + [{"id": "mappings", "value": no_rating}] + width(160)),
+         ("verdict", "Verdict", None, width(150) + [{"id": "mappings", "value": verdicts},
+                                                    {"id": "custom.cellOptions", "value": {"type": "color-text"}}]),
+         ("company_name", "Company", None, None)])
+
+    d.bars("Emptiest links", 0, 13, 7, 9,
+           loads + "loads\n  |> filter(fn: (r) => r.vehicles > 1)\n" + top.format("use", "false", 12)
+           + f'  |> map(fn: (r) => ({{place: r.place, {quoted("In use")}: r.use}}))\n',
+           "The 12 lines with several vehicles that used the least of the capacity of their links over "
+           "the last months. A link several lines serve counts for each of them.",
+           "place", unit="percentunit", decimals=0, minimum=0)
+    d.table(
+        "Links of these lines", 7, 13, 12, 9,
+        loads + "carried\n" + in_language()
+        + '  |> sort(columns: ["queued"], desc: true)\n',
+        "Every link of each line, from a stop to the next, with what waits for it at the first of the "
+        "two, the largest piles first. For this line is the part that falls to the line when other lines "
+        "serve the link too. Load is the larger of what the link carried and what the game plans to "
+        "send over it, as a share of its capacity: the colour the game's own link graph gives it.",
+        [("origin", "From", None, link("openttd-station", "onestation")),
+         ("destination", "To", None, link("openttd-station", "onestation")),
+         ("line", "Line", None, link("openttd-line", "oneline")),
+         ("cargo", "Cargo", None, width(95)), ("queued", "Waiting", "short", width(80)),
+         ("share", "For this line", "short", width(135)),
+         ("busy", "Load", "percentunit", gauge(LOAD_STEPS, 0, 2) + [{"id": "decimals", "value": 0}])])
     d.timeseries(
         "Capacity in use", 19, 13, 5, 9,
         source(LINE, ["load", "capacity"], chosen) + WINDOW
@@ -2377,6 +2671,9 @@ def line_detail():
         "Share of the capacity of its vehicles that was loaded at each snapshot. One snapshot can catch the "
         "line at a bad moment; the run of them shows how full it travels.",
         unit="percentunit", minimum=0, maximum=1, colors={"In use": BLUE}, legend=False)
+    if CARGODIST:
+        line_waiting_by_link(d, one)
+        return d
     d.timeseries(
         "Waiting at its stops", 6, 13, 8, 9,
         NEWEST_TIME + stops
@@ -2403,7 +2700,45 @@ def line_detail():
     return d
 
 
+def line_waiting_by_link(d, one):
+    """The lower right of the Line dashboard for a game with cargo
+    distribution: what waits for the links of the line, not at its stops."""
+    # The table of links needs the room: the chart beside it gives some up.
+    d.panels[-1]["gridPos"]["w"] = 5
+    d.timeseries(
+        "Waiting for its links", 5, 13, 7, 9,
+        NEWEST_TIME
+        + let("hops", newest(HOP, ["vehicles"], one)
+              + '  |> map(fn: (r) => ({_value: r.origin + " → " + r.destination}))\n'
+                '  |> findColumn(fn: (key) => true, column: "_value")\n')
+        + let("cargoes", newest(VEH, ["capacity"], one)
+              + '  |> findColumn(fn: (key) => true, column: "cargo")\n')
+        + source(CARGO_LINK, ["waiting"], company=False)
+        + '  |> filter(fn: (r) => contains(value: r.origin + " → " + r.destination, set: hops)'
+          " and contains(value: r.cargo, set: cargoes))\n" + WINDOW
+        + '  |> group(columns: ["_time", "origin"])\n  |> sum()\n' + wide("origin"),
+        "What waits at each of its stops for the next stop of the line at each snapshot, of the cargo the "
+        "line carries. Cargo that waits there for another line is not counted. A pile that keeps growing "
+        "needs more or bigger vehicles.", unit="short", minimum=0)
+    d.table(
+        "Links", 12, 13, 12, 9,
+        line_links(one) + "carried\n" + in_language()
+        + '  |> sort(columns: ["queued"], desc: true)\n',
+        "Every link of the line, from a stop to the next: what waits for it, and what its vehicles could "
+        "carry, did carry and are planned to carry in a month, as the game's link graph has it. Load is "
+        "the larger of carried and planned as a share of the capacity. Other lines that serve the same "
+        "link are in these numbers too.",
+        [("origin", "From", None, link("openttd-station", "onestation")),
+         ("destination", "To", None, link("openttd-station", "onestation")),
+         ("cargo", "Cargo", None, width(95)), ("queued", "Waiting", "short", width(80)),
+         ("room", "Capacity", "short", width(100)), ("usage", "Carried", "short", width(115)),
+         ("planned", "Planned", "short", width(75)),
+         ("busy", "Load", "percentunit", width(100) + [{"id": "decimals", "value": 0}] + color_text(LOAD_STEPS))])
+
+
 def station_detail():
+    if CARGODIST:
+        return station_with_links()
     d = Dashboard(
         "openttd-station", "OpenTTD Station",
         "One station in detail: what waits there, how it is rated for each cargo and which lines call "
@@ -2500,6 +2835,115 @@ def station_detail():
            "How long ago a vehicle last loaded each cargo. The longer, the lower the rating.",
            "cargo", minimum=0,
            thresholds=[{"color": BLUE, "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}])
+    return d
+
+
+def station_with_links():
+    """The Station dashboard of a game with cargo distribution."""
+    d = Dashboard(
+        "openttd-station", "OpenTTD Station",
+        "One station in detail, for a game with cargo distribution: what waits there and for which next "
+        "station, how it is rated for each cargo and which lines call there. Choose the station above, "
+        "or click a station on another dashboard. Needs the savegame reader (OTTD_SAVE_DIR), with a map "
+        "(OTTD_MAP_DIR) for the map.", ["onestation", "mapversion"])
+    name = "${onestation:doublequote}"
+    one = f" and r.station == {name}"
+    here = f" and (r.origin == {name} or r.destination == {name})"
+    calling = let("lines", newest(LEG, ["vehicles"], here) + '  |> findColumn(fn: (key) => true, column: "line")\n')
+
+    def now(field):
+        return latest(STATION_CARGO, [field], one)
+
+    d.stat("Consists of", 0,
+           latest("openttd_station", ["waiting"], one)
+           + "  |> map(fn: (r) => ({text: facilityNames(v: r.facilities)}))\n",
+           "What the station has: a train station, a lorry station, a bus stop, an airport, a harbour.",
+           text_field="text")
+    d.stat("Town", 3, latest("openttd_station", ["waiting"], one) + '  |> keep(columns: ["town"])\n',
+           "The town the station belongs to.", text_field="town")
+    d.stat("Waiting now", 6, now("waiting") + "  |> sum()\n",
+           "Units of all cargo waiting at the station.", unit="short", no_value="0")
+    d.stat("Without a route", 9, now("unrouted") + "  |> sum()\n",
+           "Units that wait for any station: the game has planned no way for them, and the next vehicle "
+           "of any line takes them.", unit="short", no_value="0")
+    d.stat("Lowest rating", 12, now("rating") + "  |> min()\n",
+           "The worst of its ratings. The share of produced cargo a station receives grows with its rating.",
+           unit="percent", decimals=0, thresholds=RATING_STEPS)
+    d.stat("Without pickup", 15, now("days_since_pickup") + "  |> max()\n",
+           "Days since a vehicle last loaded the cargo that has waited the longest.", unit="suffix: d",
+           no_value="0", thresholds=[{"color": "text", "value": None}, {"color": AMBER, "value": 30},
+                                     {"color": RED, "value": 90}])
+    d.stat("Lines calling", 18,
+           NEWEST_TIME + newest(HOP, ["vehicles"], here)
+           + '  |> distinct(column: "line")\n  |> count()\n',
+           "Lines that have the station in their orders.", no_value="0")
+    d.snapshot_age()
+
+    def history(field):
+        return (source(STATION_CARGO, [field], one) + WINDOW
+                + '  |> group(columns: ["_time", "cargo"])\n  |> max()\n' + wide("cargo"))
+
+    d.timeseries("Waiting by cargo", 0, 3, 7, 10, history("waiting"),
+                 "What waits at the station at each snapshot, stacked by cargo. A pile that keeps growing "
+                 "needs more or bigger vehicles.", unit="short", stacked=True, minimum=0)
+    d.timeseries("Rating by cargo", 7, 3, 7, 10, history("rating"),
+                 "How the station is rated for each cargo at each snapshot. Ratings fall when vehicles come "
+                 "rarely, load slowly or are old, and below 50 % the station receives less of what is produced.",
+                 unit="percent", minimum=0, maximum=100)
+    d.table(
+        "Cargo now", 14, 3, 10, 10,
+        pivoted(STATION_CARGO, ["waiting", "unrouted", "transfer", "supply", "rating", "days_since_pickup"],
+                ["company_name", "station", "cargo"], one)
+        + '  |> sort(columns: ["waiting"], desc: true)\n',
+        "Every cargo the station handles. Of what waits, Transfer came from another station and changes "
+        "vehicles here, and No route waits for any station. Per month is what arrives here to be carried "
+        "away, as the game's link graph counts it, and Since pickup the days since a vehicle last loaded "
+        "the cargo.",
+        [("cargo", "Cargo", None, None), ("waiting", "Waiting", "short", width(80)),
+         ("transfer", "Transfer", "short", width(95)), ("unrouted", "No route", "short", width(100)),
+         ("supply", "Per month", "short", width(95)),
+         ("rating", "Rating", "percent", width(105) + color_text(RATING_STEPS)),
+         ("days_since_pickup", "Since pickup", "none", width(120) + color_text(
+             [{"color": "text", "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}]))])
+
+    d.table(
+        "Lines that call here", 0, 13, 8, 9,
+        NEWEST_TIME + newest(HOP, ["vehicles"], f" and r.origin == {name}")
+        + folded(["company_name", "vehicle_type", "line", "cargo"], {"vehicles": 0, "to": '""'},
+                 {"vehicles": "r.vehicles",
+                  "to": 'if accumulator.to == "" then r.destination else accumulator.to + ", " + r.destination'})
+        + "  |> map(fn: (r) => ({r with\n"
+          "      vehicle_type: transport(v: r.vehicle_type),\n"
+          f"      cargo: {cargo_of()},\n"
+          "  }))\n"
+          '  |> sort(columns: ["line"])\n',
+        "The lines that have the station in their orders and where their vehicles go from here. A line "
+        "with several cargoes is Mixed. Click a line for its details.",
+        [("line", "Line", None, link("openttd-line", "oneline")), ("vehicle_type", "Type", None, width(110)),
+         ("cargo", "Cargo", None, width(95)), ("vehicles", "Veh.", "none", width(65)),
+         ("to", "Next stops", None, None)])
+    d.table(
+        "Where its cargo goes", 8, 13, 10, 9,
+        NEWEST_TIME + link_rows(f" and r.origin == {name}", company=False) + in_language()
+        + '  |> sort(columns: ["waiting"], desc: true)\n',
+        "The links that lead from the station, one for each cargo and next station: what waits for it, "
+        "and what its vehicles could carry, did carry and are planned to carry in a month, as the game's "
+        "link graph has it. Load is the larger of carried and planned as a share of the capacity.",
+        [("destination", "To", None, link("openttd-station", "onestation")),
+         ("cargo", "Cargo", None, width(95)), ("waiting", "Waiting", "short", width(80)),
+         ("capacity", "Capacity", "short", width(100)), ("usage", "Carried", "short", width(115)),
+         ("planned", "Planned", "short", width(75)),
+         ("load", "Load", "percentunit", width(100) + [{"id": "decimals", "value": 0}] + color_text(LOAD_STEPS))])
+    reach = "contains(value: r.line, set: lines)"
+    d.worldmap(
+        "Where its lines go", 18, 13, 6, 9,
+        "The routes of the lines that call at the station, and the station itself as a circle: the larger, "
+        "the more is waiting there; the colour is its worst rating. Red routes lost money last year. "
+        "Point at the dot on a route for the line.",
+        [with_before(routes_layer(None, "", reach), calling),
+         with_before(legs_layer(None, "", reach), calling),
+         stations_layer(None, one, "")],
+        map_fields(), fit=True)
     return d
 
 
@@ -3202,25 +3646,147 @@ def infrastructure():
     return d
 
 
+# =============================================================================
+# Links: the game's cargo distribution, link by link
+# =============================================================================
+
+#: How the game can hand cargo out (DistributionType), by its number.
+DISTRIBUTIONS = ("Manual", "Asymmetric", "Symmetric")
+
+
+def links():
+    d = Dashboard(
+        "openttd-links", "OpenTTD Links",
+        "The links of the game's cargo distribution: one cargo from a station to the next one a vehicle "
+        "stops at. For every link the game adds up what its vehicles could carry and what they did carry, "
+        "and plans how much to send over it; the game's own link graph shows the same numbers. The "
+        "filters choose the cargo and the stations at either end. Needs the savegame reader "
+        "(OTTD_SAVE_DIR), with a map (OTTD_MAP_DIR) for the map.", ["cargo", "stop", "mapversion"])
+    ends = "r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/"
+    here = "r.station =~ /(?i)${stop:regex}/"
+    rows = NEWEST_TIME + link_rows(CARGO, ends)
+    kinds = [f"distribution_{kind}" for kind in ("pax", "mail", "armoured", "default")]
+    name = " else ".join(f"if v == {number} then {quoted(text)}" for number, text in enumerate(DISTRIBUTIONS))
+
+    d.stat("Links", 0, rows + '  |> count(column: "capacity")\n',
+           "Links between the selected stations for the selected cargo. There and back are two links.",
+           no_value="0")
+    d.stat("Overloaded", 3,
+           rows + f'  |> filter(fn: (r) => r.load >= {OVERLOADED})\n  |> count(column: "capacity")\n',
+           "Links that carried, or are planned to carry, all their vehicles can hold or more. The game "
+           "hands out all the cargo there is, whether it fits or not: what does not fit waits.",
+           no_value="0", thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
+    d.stat("Nearly full", 6,
+           rows + f"  |> filter(fn: (r) => r.load >= {NEARLY_FULL} and r.load < {OVERLOADED})\n"
+                  '  |> count(column: "capacity")\n',
+           f"Links loaded to {NEARLY_FULL * 100:.0f} % or more, with a little room left.", no_value="0",
+           thresholds=[{"color": OK, "value": None}, {"color": AMBER, "value": 1}])
+    d.stat("Carrying nothing", 9,
+           rows + '  |> filter(fn: (r) => r.usage == 0)\n  |> count(column: "capacity")\n',
+           "Links whose vehicles carried nothing over the last months. Vehicles that bring cargo one way "
+           "return over such a link.", no_value="0")
+    d.stat("Capacity in use", 12,
+           rows + folded([], {"usage": 0, "capacity": 0}, summed("usage", "capacity"))
+           + "  |> map(fn: (r) => ({_value: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity)"
+             " else 0.0}))\n",
+           "What the selected links carried, as a share of what their vehicles could have carried.",
+           unit="percentunit", decimals=0)
+    d.stat("Without a route", 15,
+           latest(STATION_CARGO, ["unrouted"], CARGO, where=here) + "  |> sum()\n",
+           "Units of the selected cargo that wait at the selected stations for any station: the game has "
+           "planned no way for them, and the next vehicle of any line takes them.", unit="short", no_value="0")
+    d.stat("Distribution", 18,
+           f"kind = (v) => {name} else {quoted('Unknown')}\n\n"
+           + source(SAVE, kinds, company=False) + "  |> last()\n  |> group()\n"
+           '  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
+           "  |> map(fn: (r) => ({text: if r.distribution_pax == r.distribution_mail"
+           " and r.distribution_pax == r.distribution_armoured and r.distribution_pax == r.distribution_default"
+           f" then kind(v: r.distribution_pax) else {quoted('Mixed')}}}))\n",
+           "How the game hands cargo out among destinations (the Cargo distribution settings): manually, "
+           "asymmetrically or symmetrically. Mixed when passengers, mail, valuables and the other cargo "
+           "are not all set alike. With manual distribution the game plans nothing and no cargo waits for "
+           "a particular station.", text_field="text", no_value="Unknown")
+    d.snapshot_age()
+
+    d.bars("Most loaded links", 0, 3, 7, 10,
+           rows + in_language() + '  |> sort(columns: ["load"], desc: true)\n  |> limit(n: 12)\n'
+           + '  |> map(fn: (r) => ({place: r.origin + " → " + r.destination + " · " + r.cargo, '
+           + f'{quoted("Load")}: r.load}}))\n',
+           "The 12 links with the most to carry for what their vehicles hold: the larger of what they "
+           "carried and what the game plans to send, as a share of their capacity. Above 100 % cargo is "
+           "left waiting.", "place", unit="percentunit", decimals=0, minimum=0, thresholds=LOAD_STEPS)
+    d.table(
+        "Links", 7, 3, 17, 10,
+        rows + in_language() + '  |> sort(columns: ["load"], desc: true)\n',
+        "Every link, the most loaded first. Capacity is what the vehicles that travelled the link could "
+        "have carried in a month, Carried what they did carry and Planned what the game plans to send "
+        "over it; Load is the larger of the last two as a share of the capacity, which is what the "
+        "game's link graph colours the link by. Waiting is what waits at the first station for exactly "
+        "this link, and Days how long the vehicles take.",
+        [("origin", "From", None, link("openttd-station", "onestation")),
+         ("destination", "To", None, link("openttd-station", "onestation")),
+         ("cargo", "Cargo", None, width(100)), ("capacity", "Capacity", "short", width(95)),
+         ("usage", "Carried", "short", width(115)), ("planned", "Planned", "short", width(90)),
+         ("load", "Load", "percentunit", gauge(LOAD_STEPS, 0, 2) + [{"id": "decimals", "value": 0}]),
+         ("waiting", "Waiting", "short", width(90)), ("travel_days", "Days", "none", width(70)),
+         ("company_name", "Company", None, None)])
+
+    d.worldmap(
+        "Links on the map", 0, 13, 10, 9,
+        "The selected links, straight from station to station and coloured like the game's own link "
+        "graph: red ones have more to carry than fits, amber ones are nearly full. A line stands for "
+        "both directions and takes the colour of the fuller one; the dot a third of the way along tells "
+        "about the link that starts at the nearer station. Circles are the stations: the larger, the "
+        "more is waiting.",
+        link_layers(None, CARGO, ends) + [stations_layer(None, CARGO, here)], map_fields(), fit=True)
+    d.table(
+        "Waiting without a route", 10, 13, 7, 9,
+        pivoted(STATION_CARGO, ["unrouted", "waiting", "rating"], ["company_name", "station", "cargo"],
+                CARGO, where=here)
+        + '  |> filter(fn: (r) => r.unrouted > 0)\n  |> sort(columns: ["unrouted"], desc: true)\n',
+        "Cargo that waits for any station, the largest piles first: the game has planned no way for it, "
+        "because the station has no link for the cargo yet or the plan is not finished. The next "
+        "vehicle of any line takes it. Waiting is all of that cargo at the station.",
+        [("station", "Station", None, link("openttd-station", "onestation")),
+         ("cargo", "Cargo", None, width(95)), ("unrouted", "No route", "short", width(100)),
+         ("waiting", "Waiting", "short", width(80)),
+         ("rating", "Rating", "percent", width(105) + color_text(RATING_STEPS))])
+    names = {"capacity": "Capacity", "usage": "Carried", "planned": "Planned"}
+    d.timeseries(
+        "Carried and planned against capacity", 17, 13, 7, 9,
+        source(CARGO_LINK, list(names), CARGO, where=ends)
+        # Added up before anything else: there is a series for every link.
+        + '  |> group(columns: ["_time", "_field", "_start", "_stop"])\n  |> sum()\n'
+          '  |> group(columns: ["_field", "_start", "_stop"])\n' + WINDOW
+        + '  |> group()\n  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")\n'
+        + "  |> map(fn: (r) => ({_time: r._time, "
+        + ", ".join(f"{quoted(label)}: r.{field}" for field, label in names.items()) + "}))\n"
+          '  |> sort(columns: ["_time"])\n',
+        "What the selected links could carry in a month, what they carried and what the game plans to "
+        "send over them, added up at each snapshot.", unit="short", minimum=0,
+        colors={"Capacity": BLUE, "Carried": GREEN, "Planned": ORANGE})
+    return d
+
+
 DASHBOARDS = (overview, world_map, lines, stations, finances, fleet, opportunities, cargo, acceptance,
               company, server, capacity, line_detail, station_detail, changes, growth,
               subsidies, models, infrastructure)
 
 
-def build_all(out: Path, single: bool, lang: str = "en") -> list[str]:
+def build_all(out: Path, single: bool, lang: str = "en", cargodist: bool = False) -> list[str]:
     """Write every dashboard of one variant into ``out``."""
-    global SINGLE, LANG
-    SINGLE, LANG = single, lang
+    global SINGLE, LANG, CARGODIST
+    SINGLE, LANG, CARGODIST = single, lang, cargodist
     out.mkdir(parents=True, exist_ok=True)
     written = []
-    for make in DASHBOARDS:
+    for make in DASHBOARDS + (links,) * cargodist:
         dashboard = make()
         height = max(p["gridPos"]["y"] + p["gridPos"]["h"] for p in dashboard.panels)
         assert height == 22, f"{dashboard.name}: {height} grid units, expected 22"
         path = out / f"{dashboard.name}.json"
         path.write_text(json.dumps(dashboard.build(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         written.append(f"{out.name}/{path.name}: {len(dashboard.panels)} panels")
-    SINGLE, LANG = False, "en"
+    SINGLE, LANG, CARGODIST = False, "en", False
     return written
 
 
@@ -3264,8 +3830,8 @@ def main() -> None:
     MAP_URL = args.map_url.rstrip("/")
     root = Path(__file__).resolve().parent
     print(f"Money in {args.currency.upper()}: pounds x {RATE}, Grafana unit {MONEY}")
-    for folder, single, lang in VARIANTS:
-        for line in build_all(root / folder, single, lang):
+    for folder, single, lang, cargodist in VARIANTS:
+        for line in build_all(root / folder, single, lang, cargodist):
             print(line)
     print(convert_handmade(root / VARIANTS[0][0] / "openttd-metrics.json"))
     for lang, module in LANGUAGES.items():
