@@ -953,7 +953,7 @@ PLACED_INDY = INDY + [("location.tile", "u32"), ("location.w", "u8"), ("location
 INDUSTRY, TOWN = 0, 1
 
 
-def subsidy_save(size: int = 64, multiplier: Optional[int] = None) -> bytes:
+def subsidy_save(size: int = 64, multiplier: int | None = None) -> bytes:
     chunks = [table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}})] if size else []
     settings, values = PATS, {"game_creation.landscape": 0}
     if multiplier is not None:
