@@ -1,0 +1,2113 @@
+{
+  "uid": "openttd-links-cd",
+  "title": "OpenTTD Links",
+  "tags": [
+    "openttd-cargodist"
+  ],
+  "description": "The links of the game's cargo distribution: one cargo from a station to the next one a vehicle stops at. For every link the game adds up what its vehicles could carry and what they did carry, and plans how much to send over it; the game's own link graph shows the same numbers. The filters choose the cargo and the stations at either end. Needs the savegame reader (OTTD_SAVE_DIR), with a map (OTTD_MAP_DIR) for the map.",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "timepicker": {
+    "refresh_intervals": [
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Dashboards",
+      "tags": [
+        "openttd-cargodist"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1
+      },
+      {
+        "name": "game",
+        "label": "Game",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "current": {}
+      },
+      {
+        "name": "company",
+        "label": "Company",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "cargo",
+        "label": "Cargo",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "stop",
+        "label": "Station name contains",
+        "type": "textbox",
+        "hide": 0,
+        "query": "",
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "name": "mapversion",
+        "label": "Map version",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 2,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> map(fn: (r) => ({_value: string(v: uint(v: r._time) / uint(v: 1000000000))}))",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> map(fn: (r) => ({_value: string(v: uint(v: r._time) / uint(v: 1000000000))}))",
+        "current": {}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Links",
+      "description": "Links between the selected stations for the selected cargo. There and back are two links.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> count(column: \"capacity\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Overloaded",
+      "description": "Links that carried, or are planned to carry, all their vehicles can hold or more. The game hands out all the cargo there is, whether it fits or not: what does not fit waits.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> filter(fn: (r) => r.load >= 1.0)\n  |> count(column: \"capacity\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#e5484d",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Nearly full",
+      "description": "Links loaded to 80 % or more, with a little room left.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> filter(fn: (r) => r.load >= 0.8 and r.load < 1.0)\n  |> count(column: \"capacity\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Carrying nothing",
+      "description": "Links whose vehicles carried nothing over the last months. Vehicles that bring cargo one way return over such a link.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> filter(fn: (r) => r.usage == 0)\n  |> count(column: \"capacity\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Capacity in use",
+      "description": "What the selected links carried, as a share of what their vehicles could have carried.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> group(columns: [])\n  |> reduce(\n      identity: {usage: 0, capacity: 0},\n      fn: (r, accumulator) => ({\n          usage: accumulator.usage + r.usage,\n          capacity: accumulator.capacity + r.capacity,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({_value: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Without a route",
+      "description": "Units of the selected cargo that wait at the selected stations for any station: the game has planned no way for them, and the next vehicle of any line takes them.",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r.station =~ /(?i)${stop:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> sum()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Distribution",
+      "description": "How the game hands cargo out among destinations (the Cargo distribution settings): manually, asymmetrically or symmetrically. Mixed when passengers, mail, valuables and the other cargo are not all set alike. With manual distribution the game plans nothing and no cargo waits for a particular station.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "kind = (v) => if v == 0 then \"Manual\" else if v == 1 then \"Asymmetric\" else if v == 2 then \"Symmetric\" else \"Unknown\"\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"distribution_pax\" or r._field == \"distribution_mail\" or r._field == \"distribution_armoured\" or r._field == \"distribution_default\"))\n  |> last()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({text: if r.distribution_pax == r.distribution_mail and r.distribution_pax == r.distribution_armoured and r.distribution_pax == r.distribution_default then kind(v: r.distribution_pax) else \"Mixed\"}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^text$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Snapshot age",
+      "description": "Age of the savegame this dashboard shows. The bridge reads every autosave the server writes (every 10 minutes by default); the server does not save while it is paused.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1800
+              },
+              {
+                "color": "#e5484d",
+                "value": 7200
+              }
+            ]
+          },
+          "decimals": 0,
+          "noValue": "No snapshot"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Most loaded links",
+      "description": "The 12 links with the most to carry for what their vehicles hold: the larger of what they carried and what the game plans to send, as a share of their capacity. Above 100 % cargo is left waiting.",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 7,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> sort(columns: [\"load\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.origin + \" → \" + r.destination + \" · \" + r.cargo, \"Load\": r.load}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 0.8
+              },
+              {
+                "color": "#e5484d",
+                "value": 1
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "place",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Links",
+      "description": "Every link, the most loaded first. Capacity is what the vehicles that travelled the link could have carried in a month, Carried what they did carry and Planned what the game plans to send over it; Load is the larger of the last two as a share of the capacity, which is what the game's link graph colours the link by. Waiting is what waits at the first station for exactly this link, and Days how long the vehicles take.",
+      "gridPos": {
+        "x": 7,
+        "y": 3,
+        "w": 17,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> sort(columns: [\"load\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "From"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "To"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cargo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Capacity"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Carried"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Planned"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Load"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 2
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#30a46c",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0.8
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Waiting"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Days"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "origin": true,
+              "destination": true,
+              "cargo": true,
+              "capacity": true,
+              "usage": true,
+              "planned": true,
+              "load": true,
+              "waiting": true,
+              "travel_days": true,
+              "company_name": true
+            },
+            "indexByName": {
+              "origin": 0,
+              "destination": 1,
+              "cargo": 2,
+              "capacity": 3,
+              "usage": 4,
+              "planned": 5,
+              "load": 6,
+              "waiting": 7,
+              "travel_days": 8,
+              "company_name": 9
+            },
+            "renameByName": {
+              "origin": "From",
+              "destination": "To",
+              "cargo": "Cargo",
+              "capacity": "Capacity",
+              "usage": "Carried",
+              "planned": "Planned",
+              "load": "Load",
+              "waiting": "Waiting",
+              "travel_days": "Days",
+              "company_name": "Company"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "geomap",
+      "title": "Links on the map",
+      "description": "The selected links, straight from station to station and coloured like the game's own link graph: red ones have more to carry than fits, amber ones are nearly full. A line stands for both directions and takes the colour of the fuller one; the dot a third of the way along tells about the link that starts at the nearer station. Circles are the stations: the larger, the more is waiting.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 10,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\" or r._field == \"from_lon\" or r._field == \"from_lat\" or r._field == \"to_lon\" or r._field == \"to_lat\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and exists r.from_lon and exists r.from_lat and exists r.to_lon and exists r.to_lat and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> map(fn: (r) => ({r with pair: if r.origin < r.destination then r.origin + \"|\" + r.destination else r.destination + \"|\" + r.origin}))\n  |> group(columns: [\"pair\"])\n  |> reduce(\n      identity: {load: 0.0, from_lon: 0.0, from_lat: 0.0, to_lon: 0.0, to_lat: 0.0},\n      fn: (r, accumulator) => ({\n          load: if r.load > accumulator.load then r.load else accumulator.load,\n          from_lon: r.from_lon,\n          from_lat: r.from_lat,\n          to_lon: r.to_lon,\n          to_lat: r.to_lat,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({\"Load\": r.load, from_lon: r.from_lon, from_lat: r.from_lat, to_lon: r.to_lon, to_lat: r.to_lat}))\n"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\" or r._field == \"lon\" or r._field == \"lat\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => r.linked == 1 and exists r.lon and exists r.lat and (r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/))\n  |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n  |> map(fn: (r) => ({r with\n      load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n      full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n  }))\n  |> group(columns: [\"company_name\", \"origin\", \"destination\"])\n  |> reduce(\n      identity: {load: 0.0, waiting: 0, lon: 0.0, lat: 0.0, cargo: \"\"},\n      fn: (r, accumulator) => ({\n          load: if r.load > accumulator.load then r.load else accumulator.load,\n          waiting: accumulator.waiting + r.waiting,\n          lon: r.lon,\n          lat: r.lat,\n          cargo: if accumulator.cargo == \"\" then r.cargo else accumulator.cargo + \", \" + r.cargo,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({\"From\": r.origin, \"To\": r.destination, \"Cargo\": r.cargo, \"Load\": r.load, \"Waiting\": float(v: r.waiting), lon: r.lon, lat: r.lat}))\n"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"strings\"\n\nfacilityNames = (v) => if exists v then strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: v, t: \"+\", u: \", \"), t: \"train\", u: \"Train station\"), t: \"lorry\", u: \"Lorry station\"), t: \"bus\", u: \"Bus stop\"), t: \"airport\", u: \"Airport\"), t: \"dock\", u: \"Harbour\"), t: \"none\", u: \"None\") else \"\"\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\" or r._field == \"days_since_pickup\" or r._field == \"lon\" or r._field == \"lat\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => exists r.lon and exists r.lat and r.station =~ /(?i)${stop:regex}/)\n  |> map(fn: (r) => ({r with waiting: float(v: r.waiting), rating: float(v: r.rating), days_since_pickup: float(v: r.days_since_pickup)}))\n  |> group(columns: [\"company_name\", \"station\", \"facilities\", \"town\"])\n  |> reduce(\n      identity: {waiting: 0.0, days_since_pickup: 0.0, rating: 1000000.0, lon: 0.0, lat: 0.0, cargo: \"\"},\n      fn: (r, accumulator) => ({\n          waiting: accumulator.waiting + r.waiting,\n          rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n          days_since_pickup: if r.days_since_pickup > accumulator.days_since_pickup then r.days_since_pickup else accumulator.days_since_pickup,\n          lon: r.lon,\n          lat: r.lat,\n          cargo: if accumulator.cargo == \"\" then r.cargo else accumulator.cargo + \", \" + r.cargo,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({\"Station\": r.station, \"Type\": facilityNames(v: r.facilities), \"Town\": r.town, \"Cargo\": r.cargo, \"Waiting\": r.waiting, \"Rating\": r.rating, \"Days since pickup\": r.days_since_pickup, lon: r.lon, lat: r.lat}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "hideFrom": {
+              "tooltip": false,
+              "viz": false,
+              "legend": false
+            }
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rating"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 38
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 50
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Waiting"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-YlRd"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vehicles"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0.0001
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Needs attention",
+                        "color": "#e5484d",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "Worth watching",
+                        "color": "#f5a524",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "Fine",
+                        "color": "#30a46c",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 1
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Load"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#30a46c",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0.8
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Profit last year"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reliability"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Years left"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Produced per year"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Generated per year"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Carried"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Population"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Line"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-cd?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Station"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Town"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-opportunities-cd?var-town=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Industry"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-opportunities-cd?var-town=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vehicle"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-fleet-cd?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lon"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lat"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from_lon"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from_lat"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "to_lon"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "to_lat"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "view": {
+          "id": "fit",
+          "allLayers": true,
+          "padding": 30,
+          "zoom": 7,
+          "maxZoom": 9,
+          "noRepeat": true
+        },
+        "controls": {
+          "showZoom": true,
+          "mouseWheelZoom": true,
+          "showAttribution": false,
+          "showScale": false,
+          "showMeasure": false,
+          "showDebug": false
+        },
+        "basemap": {
+          "type": "xyz",
+          "name": "Game map",
+          "noRepeat": true,
+          "config": {
+            "url": "/public/maps/openttd/${game:percentencode}/{z}/{x}/{y}.png?v=${mapversion}",
+            "attribution": "OpenTTD",
+            "minZoom": 0,
+            "maxZoom": 4
+          }
+        },
+        "layers": [
+          {
+            "type": "markers",
+            "name": "Cargo links",
+            "tooltip": false,
+            "filterData": {
+              "id": "byRefId",
+              "options": "A"
+            },
+            "location": {
+              "mode": "auto"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "field": "Load",
+                  "fixed": "#338ced"
+                },
+                "opacity": 1,
+                "size": {
+                  "fixed": 5,
+                  "min": 5,
+                  "max": 5
+                },
+                "lineWidth": 3,
+                "symbol": {
+                  "fixed": "img/icons/marker/circle.svg",
+                  "mode": "fixed"
+                },
+                "symbolAlign": {
+                  "horizontal": "center",
+                  "vertical": "center"
+                },
+                "rotation": {
+                  "fixed": 0,
+                  "min": -360,
+                  "max": 360,
+                  "mode": "mod"
+                },
+                "textConfig": {
+                  "fontSize": 12,
+                  "offsetX": 0,
+                  "offsetY": 0,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          },
+          {
+            "type": "markers",
+            "name": "Links",
+            "tooltip": true,
+            "filterData": {
+              "id": "byRefId",
+              "options": "B"
+            },
+            "location": {
+              "mode": "coords",
+              "latitude": "lat",
+              "longitude": "lon"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "field": "Load",
+                  "fixed": "#338ced"
+                },
+                "opacity": 1,
+                "size": {
+                  "fixed": 5,
+                  "min": 5,
+                  "max": 5
+                },
+                "lineWidth": 1,
+                "symbol": {
+                  "fixed": "img/icons/marker/circle.svg",
+                  "mode": "fixed"
+                },
+                "symbolAlign": {
+                  "horizontal": "center",
+                  "vertical": "center"
+                },
+                "rotation": {
+                  "fixed": 0,
+                  "min": -360,
+                  "max": 360,
+                  "mode": "mod"
+                },
+                "textConfig": {
+                  "fontSize": 12,
+                  "offsetX": 0,
+                  "offsetY": 0,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          },
+          {
+            "type": "markers",
+            "name": "Stations",
+            "tooltip": true,
+            "filterData": {
+              "id": "byRefId",
+              "options": "C"
+            },
+            "location": {
+              "mode": "coords",
+              "latitude": "lat",
+              "longitude": "lon"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "field": "Rating",
+                  "fixed": "#338ced"
+                },
+                "opacity": 0.85,
+                "size": {
+                  "fixed": 5,
+                  "min": 5,
+                  "max": 24,
+                  "field": "Waiting"
+                },
+                "lineWidth": 1,
+                "symbol": {
+                  "fixed": "img/icons/marker/circle.svg",
+                  "mode": "fixed"
+                },
+                "symbolAlign": {
+                  "horizontal": "center",
+                  "vertical": "center"
+                },
+                "rotation": {
+                  "fixed": 0,
+                  "min": -360,
+                  "max": 360,
+                  "mode": "mod"
+                },
+                "textConfig": {
+                  "fontSize": 12,
+                  "offsetX": 0,
+                  "offsetY": 0,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          }
+        ],
+        "tooltip": {
+          "mode": "details"
+        }
+      },
+      "transformations": [
+        {
+          "id": "spatial",
+          "options": {
+            "action": "modify",
+            "source": {
+              "mode": "coords",
+              "longitude": "from_lon",
+              "latitude": "from_lat"
+            },
+            "modify": {
+              "op": "lineBuilder",
+              "target": {
+                "mode": "coords",
+                "longitude": "to_lon",
+                "latitude": "to_lat"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Waiting without a route",
+      "description": "Cargo that waits for any station, the largest piles first: the game has planned no way for it, because the station has no link for the cargo yet or the plan is not finished. The next vehicle of any line takes it. Waiting is all of that cargo at the station.",
+      "gridPos": {
+        "x": 10,
+        "y": 13,
+        "w": 7,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"waiting\" or r._field == \"rating\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r.station =~ /(?i)${stop:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"company_name\", \"station\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.unrouted > 0)\n  |> sort(columns: [\"unrouted\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Station"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cargo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No route"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Waiting"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rating"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.width",
+                "value": 105
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 38
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 50
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "station": true,
+              "cargo": true,
+              "unrouted": true,
+              "waiting": true,
+              "rating": true
+            },
+            "indexByName": {
+              "station": 0,
+              "cargo": 1,
+              "unrouted": 2,
+              "waiting": 3,
+              "rating": 4
+            },
+            "renameByName": {
+              "station": "Station",
+              "cargo": "Cargo",
+              "unrouted": "No route",
+              "waiting": "Waiting",
+              "rating": "Rating"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Carried and planned against capacity",
+      "description": "What the selected links could carry in a month, what they carried and what the game plans to send over them, added up at each snapshot.",
+      "gridPos": {
+        "x": 17,
+        "y": 13,
+        "w": 7,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => r.origin =~ /(?i)${stop:regex}/ or r.destination =~ /(?i)${stop:regex}/)\n  |> group(columns: [\"_time\", \"_field\", \"_start\", \"_stop\"])\n  |> sum()\n  |> group(columns: [\"_field\", \"_start\", \"_stop\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, \"Capacity\": r.capacity, \"Carried\": r.usage, \"Planned\": r.planned}))\n  |> sort(columns: [\"_time\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "lineInterpolation": "stepAfter",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "axisPlacement": "auto"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Capacity"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Carried"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Planned"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      }
+    }
+  ]
+}

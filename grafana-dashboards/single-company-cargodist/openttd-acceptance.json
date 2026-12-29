@@ -1,0 +1,1050 @@
+{
+  "uid": "openttd-acceptance-single-cd",
+  "title": "OpenTTD Acceptance",
+  "tags": [
+    "openttd-single-company-cargodist"
+  ],
+  "description": "Which town accepts which cargo, through its houses or through an industry that belongs to it, and how much was delivered there. Houses are read from the map in the savegame. Needs the savegame reader (OTTD_SAVE_DIR, and OTTD_NEWGRF_DIR when the game uses a house NewGRF).",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "timepicker": {
+    "refresh_intervals": [
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Dashboards",
+      "tags": [
+        "openttd-single-company-cargodist"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1
+      },
+      {
+        "name": "game",
+        "label": "Game",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "current": {}
+      },
+      {
+        "name": "acargo",
+        "label": "Cargo",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"cargo\", predicate: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "kind",
+        "label": "Accepted by",
+        "type": "custom",
+        "hide": 0,
+        "multi": true,
+        "includeAll": true,
+        "query": "Houses : houses,Industries : industry",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Houses",
+            "value": "houses"
+          },
+          {
+            "selected": false,
+            "text": "Industries",
+            "value": "industry"
+          }
+        ]
+      },
+      {
+        "name": "minpop",
+        "label": "Population",
+        "type": "custom",
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "query": "Any : 0,500 or more : 500,1 000 or more : 1000,2 000 or more : 2000,5 000 or more : 5000",
+        "current": {
+          "selected": true,
+          "text": "Any",
+          "value": "0"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Any",
+            "value": "0"
+          },
+          {
+            "selected": false,
+            "text": "500 or more",
+            "value": "500"
+          },
+          {
+            "selected": false,
+            "text": "1 000 or more",
+            "value": "1000"
+          },
+          {
+            "selected": false,
+            "text": "2 000 or more",
+            "value": "2000"
+          },
+          {
+            "selected": false,
+            "text": "5 000 or more",
+            "value": "5000"
+          }
+        ]
+      },
+      {
+        "name": "town",
+        "label": "Town name contains",
+        "type": "textbox",
+        "hide": 0,
+        "query": "",
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Towns accepting",
+      "description": "Towns that accept at least one of the selected cargoes. Counted are towns where a bus or lorry stop on the best spot gets at least 8/8 of the cargo from houses, and towns with an industry that takes it.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> unique(column: \"town_id\")\n  |> count(column: \"acceptance\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Industries accepting",
+      "description": "Industries that take one of the selected cargoes.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> filter(fn: (r) => r.kind == \"industry\")\n  |> group(columns: [\"town_id\", \"acceptor\"])\n  |> max(column: \"count\")\n  |> group()\n  |> sum(column: \"count\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "People in these towns",
+      "description": "Population of the towns listed below.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> unique(column: \"town_id\")\n  |> sum(column: \"population\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Delivered last month",
+      "description": "Units of the selected cargoes delivered to the listed towns and their industries in the last finished month, by all companies.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> sum(column: \"delivered_last_month\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Already delivered to",
+      "description": "Listed towns that received one of the selected cargoes in the last twelve months.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> group(columns: [\"town\", \"town_id\", \"population\"])\n  |> reduce(identity: {delivered: 0}, fn: (r, accumulator) => ({delivered: accumulator.delivered + r.delivered_year}))\n  |> group()\n  |> reduce(\n      identity: {served: 0, total: 0},\n      fn: (r, accumulator) => ({\n          served: if r.delivered > 0 then accumulator.served + 1 else accumulator.served,\n          total: accumulator.total + 1,\n      }),\n  )\n  |> map(fn: (r) => ({text: string(v: r.served) + \" of \" + string(v: r.total)}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^text$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Largest without delivery",
+      "description": "The largest listed town that received none of the selected cargoes in the last twelve months.",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> group(columns: [\"town\", \"town_id\", \"population\"])\n  |> reduce(identity: {delivered: 0}, fn: (r, accumulator) => ({delivered: accumulator.delivered + r.delivered_year}))\n  |> group()\n  |> filter(fn: (r) => r.delivered == 0)\n  |> sort(columns: [\"population\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"town\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "None"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^town$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Most delivered to",
+      "description": "The listed town that received the most of the selected cargoes in the last twelve months.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> group(columns: [\"town\", \"town_id\", \"population\"])\n  |> reduce(identity: {delivered: 0}, fn: (r, accumulator) => ({delivered: accumulator.delivered + r.delivered_year}))\n  |> group()\n  |> filter(fn: (r) => r.delivered > 0)\n  |> sort(columns: [\"delivered\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"town\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "None"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^town$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Snapshot age",
+      "description": "Age of the savegame this dashboard shows. The bridge reads every autosave the server writes (every 10 minutes by default); the server does not save while it is paused.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1800
+              },
+              {
+                "color": "#e5484d",
+                "value": 7200
+              }
+            ]
+          },
+          "decimals": 0,
+          "noValue": "No snapshot"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "What each town accepts",
+      "description": "Every town that accepts one of the selected cargoes, largest first, with a column per cargo. A number such as 14/8 is what the houses give a bus or lorry stop on the best spot of the town: 8/8 is the least a station needs, and the more there is, the less the exact spot matters. A name is an industry of the town that takes the cargo. Empty means not accepted.",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 14,
+        "h": 19
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> map(fn: (r) => ({town: r.town, town_id: r.town_id, population: r.population, cargo: r.cargo,\n      text: if r.kind == \"houses\" then string(v: r.acceptance) + \"/8\"\n          else (if r.count > 1 then string(v: r.count) + \"× \" else \"\") + r.acceptor}))\n  |> group(columns: [\"town\", \"town_id\", \"population\", \"cargo\"])\n  |> reduce(identity: {text: \"\"}, fn: (r, accumulator) => ({text: if accumulator.text == \"\" then r.text else accumulator.text + \", \" + r.text}))\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"population\"], columnKey: [\"cargo\"], valueColumn: \"text\")\n  |> sort(columns: [\"population\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Town"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Population"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "custom.width",
+                "value": 105
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "town_id": true
+            },
+            "includeByName": {},
+            "indexByName": {
+              "town": 0,
+              "population": 1
+            },
+            "renameByName": {
+              "town": "Town",
+              "population": "Population"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "barchart",
+      "title": "Towns accepting each cargo",
+      "description": "Number of listed towns that accept each cargo through their houses, and through an industry.",
+      "gridPos": {
+        "x": 14,
+        "y": 3,
+        "w": 10,
+        "h": 7
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> group(columns: [\"cargo\", \"kind\"])\n  |> unique(column: \"town_id\")\n  |> count(column: \"acceptance\")\n  |> group()\n  |> pivot(rowKey: [\"cargo\"], columnKey: [\"kind\"], valueColumn: \"acceptance\")\n  |> map(fn: (r) => ({cargo: r.cargo,\n      \"Houses\": if exists r.houses then r.houses else 0,\n      \"Industries\": if exists r.industry then r.industry else 0}))\n  |> sort(columns: [\"Houses\", \"Industries\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Houses"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Industries"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "cargo",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Deliveries",
+      "description": "Every accepting town and cargo with what was delivered there by all companies, most delivered first. A zero is a place that accepts the cargo and gets none.",
+      "gridPos": {
+        "x": 14,
+        "y": 10,
+        "w": 10,
+        "h": 12
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_town_acceptance\" and r.game == \"${game}\" and (r._field == \"acceptance\" or r._field == \"count\" or r._field == \"delivered_last_month\" or r._field == \"delivered_year\" or r._field == \"population\") and r.cargo =~ /^(${acargo:regex})$/ and r.kind =~ /^(${kind:regex})$/ and r.town =~ /(?i)${town:regex}/)\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"town\", \"town_id\", \"cargo\", \"kind\", \"acceptor\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => r.acceptance >= 8 and r.population >= ${minpop})\n  |> sort(columns: [\"delivered_year\", \"population\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cargo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 105
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Accepted by"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last month"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last 12 months"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Population"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "town": true,
+              "cargo": true,
+              "acceptor": true,
+              "delivered_last_month": true,
+              "delivered_year": true,
+              "population": true
+            },
+            "indexByName": {
+              "town": 0,
+              "cargo": 1,
+              "acceptor": 2,
+              "delivered_last_month": 3,
+              "delivered_year": 4,
+              "population": 5
+            },
+            "renameByName": {
+              "town": "Town",
+              "cargo": "Cargo",
+              "acceptor": "Accepted by",
+              "delivered_last_month": "Last month",
+              "delivered_year": "Last 12 months",
+              "population": "Population"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2188 @@
+{
+  "uid": "openttd-line-cs-cd",
+  "title": "OpenTTD Detail linky",
+  "tags": [
+    "openttd-cs-cargodist"
+  ],
+  "description": "Jedna linka podrobně: kolik vydělává, jak plná jsou její vozidla, kudy jede a co čeká na jejích zastávkách. Linku vyber nahoře, nebo klikni na linku na jiném dashboardu. Pro trasu a zastávky vyžaduje čtení uložených her s mapou (OTTD_SAVE_DIR a OTTD_MAP_DIR).",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "timepicker": {
+    "refresh_intervals": [
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Dashboardy",
+      "tags": [
+        "openttd-cs-cargodist"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Zdroj dat",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1
+      },
+      {
+        "name": "game",
+        "label": "Hra",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "current": {}
+      },
+      {
+        "name": "company",
+        "label": "Firma",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "oneline",
+        "label": "Linka",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n  |> group()\n  |> distinct(column: \"line\")\n",
+        "query": "import \"influxdata/influxdb/schema\"\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/)\n  |> group()\n  |> distinct(column: \"line\")\n",
+        "current": {}
+      },
+      {
+        "name": "mapversion",
+        "label": "Verze mapy",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 2,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> map(fn: (r) => ({_value: string(v: uint(v: r._time) / uint(v: 1000000000))}))",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> map(fn: (r) => ({_value: string(v: uint(v: r._time) / uint(v: 1000000000))}))",
+        "current": {}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Vozí",
+      "description": "Jaká vozidla linka má a co vozí.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> map(fn: (r) => ({r with _value: if r._field == \"profit_last_year\" then r._value * 41 else r._value}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> pivot(rowKey: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({text: transport(v: r.vehicle_type) + \" · \" + r.cargo}))\n  |> limit(n: 1)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^text$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Vozidla",
+      "description": "Vozidla na lince.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> sum()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Loňský zisk",
+      "description": "Zisk jejích vozidel v posledním dokončeném herním roce: příjmy minus provozní náklady.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> sum()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Letos",
+      "description": "Zisk jejích vozidel v běžícím herním roce. Každého 1. ledna začíná znovu od nuly.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_this_year\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> sum()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Na vozidlo",
+      "description": "Loňský zisk dělený počtem vozidel.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> map(fn: (r) => ({r with _value: if r._field == \"profit_last_year\" then r._value * 41 else r._value}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> pivot(rowKey: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_value: float(v: r.profit_last_year) / float(v: r.vehicles)}))\n  |> mean()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#e5484d",
+                "value": null
+              },
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Využito",
+      "description": "Podíl kapacity jejích vozidel, který byl v okamžiku uložení hry naložen.",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"vehicles\" or r._field == \"profit_last_year\" or r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> map(fn: (r) => ({r with _value: if r._field == \"profit_last_year\" then r._value * 41 else r._value}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> pivot(rowKey: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_value: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0}))\n  |> mean()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Zastávky",
+      "description": "Různé stanice v příkazech jejích vozidel.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"stations\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> sum()\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Stáří snímku",
+      "description": "Stáří uložené hry, kterou tento dashboard zobrazuje. Bridge čte každé automatické uložení serveru (ve výchozím nastavení každých 10 minut); pozastavený server neukládá.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1800
+              },
+              {
+                "color": "#e5484d",
+                "value": 7200
+              }
+            ]
+          },
+          "decimals": 0,
+          "noValue": "Žádný snímek"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Zisk",
+      "description": "Zisk linky v každém snímku. Poslední dokončený rok se mění jednou za herní rok; běžící rok roste od 1. ledna a pak začíná znovu.",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"profit_this_year\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, \"Poslední dokončený rok\": r.profit_last_year, \"Běžící rok\": r.profit_this_year}))\n  |> sort(columns: [\"_time\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "count:Kč",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "lineInterpolation": "stepAfter",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "axisPlacement": "auto"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Poslední dokončený rok"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Běžící rok"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "geomap",
+      "title": "Trasa",
+      "description": "Kudy linka jede, po kolejích a silnicích, u lodí a letadel přímou čarou. Kolečka jsou její zastávky: čím větší, tím víc tam čeká; barva je nejhorší hodnocení. Hvězdičky jsou její vozidla: červená loni prodělala. Najetím na cokoli zobrazíš čísla.",
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 8,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_line_path\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles_losing\" or r._field == \"oldest_vehicle_days\" or r._field == \"from_lon\" or r._field == \"from_lat\" or r._field == \"to_lon\" or r._field == \"to_lat\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => exists r.from_lon and exists r.from_lat and exists r.to_lon and exists r.to_lat)\n  |> map(fn: (r) => ({r with state: if r.profit_last_year >= 0 then (if r.vehicles_losing > 0 then 1.0 else 2.0) else if r.oldest_vehicle_days < 730 then 1.0 else 0.0}))\n  |> map(fn: (r) => ({\"Linka\": r.line, \"Stav\": r.state, from_lon: r.from_lon, from_lat: r.from_lat, to_lon: r.to_lon, to_lat: r.to_lat}))\n"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_line_leg\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"vehicles_losing\" or r._field == \"oldest_vehicle_days\" or r._field == \"vehicles\" or r._field == \"lon\" or r._field == \"lat\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => exists r.lon and exists r.lat)\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> map(fn: (r) => ({r with profit_last_year: float(v: r.profit_last_year) * 41.0, vehicles_losing: float(v: r.vehicles_losing), oldest_vehicle_days: float(v: r.oldest_vehicle_days), vehicles: float(v: r.vehicles)}))\n  |> map(fn: (r) => ({r with state: if r.profit_last_year >= 0.0 then (if r.vehicles_losing > 0.0 then 1.0 else 2.0) else if r.oldest_vehicle_days < 730.0 then 1.0 else 0.0}))\n  |> map(fn: (r) => ({\"Linka\": r.line, \"Odkud\": r.origin, \"Kam\": r.destination, \"Typ\": transport(v: r.vehicle_type), \"Náklad\": r.cargo, \"Vozidla\": r.vehicles, \"Stav\": r.state, \"Loňský zisk\": r.profit_last_year, lon: r.lon, lat: r.lat}))\n"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\nimport \"strings\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\nfacilityNames = (v) => if exists v then strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: v, t: \"+\", u: \", \"), t: \"train\", u: \"Nádraží\"), t: \"lorry\", u: \"Nákladová rampa\"), t: \"bus\", u: \"Autobusová zastávka\"), t: \"airport\", u: \"Letiště\"), t: \"dock\", u: \"Přístav\"), t: \"none\", u: \"Žádné\") else \"\"\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nlegs = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_leg\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n\nstops = union(tables: [\n      legs |> map(fn: (r) => ({_value: r.origin})),\n      legs |> map(fn: (r) => ({_value: r.destination})),\n  ])\n    |> findColumn(fn: (key) => true, column: \"_value\")\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\" or r._field == \"days_since_pickup\" or r._field == \"lon\" or r._field == \"lat\") and r.company_name =~ /^(${company:regex})$/)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => exists r.lon and exists r.lat and contains(value: r.station, set: stops))\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> map(fn: (r) => ({r with waiting: float(v: r.waiting), rating: float(v: r.rating), days_since_pickup: float(v: r.days_since_pickup)}))\n  |> group(columns: [\"company_name\", \"station\", \"facilities\", \"town\"])\n  |> reduce(\n      identity: {waiting: 0.0, days_since_pickup: 0.0, rating: 1000000.0, lon: 0.0, lat: 0.0, cargo: \"\"},\n      fn: (r, accumulator) => ({\n          waiting: accumulator.waiting + r.waiting,\n          rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n          days_since_pickup: if r.days_since_pickup > accumulator.days_since_pickup then r.days_since_pickup else accumulator.days_since_pickup,\n          lon: r.lon,\n          lat: r.lat,\n          cargo: if accumulator.cargo == \"\" then r.cargo else accumulator.cargo + \", \" + r.cargo,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({\"Stanice\": r.station, \"Typ\": facilityNames(v: r.facilities), \"Město\": r.town, \"Náklad\": r.cargo, \"Čeká\": r.waiting, \"Hodnocení\": r.rating, \"Dní od naložení\": r.days_since_pickup, lon: r.lon, lat: r.lat}))\n"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfrom(bucket: \"openttd\")\n  |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"reliability\" or r._field == \"age_days\" or r._field == \"max_age_days\" or r._field == \"load\" or r._field == \"capacity\" or r._field == \"broken_down\" or r._field == \"stopped\" or r._field == \"crashed\" or r._field == \"lon\" or r._field == \"lat\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> filter(fn: (r) => exists r.lon and exists r.lat)\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> map(fn: (r) => ({r with profit_last_year: float(v: r.profit_last_year) * 41.0, reliability: float(v: r.reliability), age_days: float(v: r.age_days), max_age_days: float(v: r.max_age_days), load: float(v: r.load), capacity: float(v: r.capacity), broken_down: float(v: r.broken_down), stopped: float(v: r.stopped), crashed: float(v: r.crashed)}))\n  |> map(fn: (r) => ({r with\n      state: if \"profit\" == \"profit\" then (if r.profit_last_year >= 0.0 then 2.0 else if r.age_days < 730.0 then 1.0 else 0.0) else if \"profit\" == \"reliability\" then (if r.reliability < 50.0 then 0.0 else if r.reliability < 70.0 then 1.0 else 2.0) else (if r.age_days >= r.max_age_days then 0.0 else if r.max_age_days - r.age_days < 730.0 then 1.0 else 2.0),\n      left: (r.max_age_days - r.age_days) / 365.25,\n      now: if r.crashed > 0.0 then \"Havarováno\" else if exists r.broken_down and r.broken_down > 0.0 then \"Porucha\" else if r.stopped > 0.0 then \"Zastaveno\" else \"V provozu\",\n  }))\n  |> map(fn: (r) => ({\"Vozidlo\": r.vehicle, \"Linka\": r.line, \"Náklad\": r.cargo, \"Stav\": r.state, \"Loňský zisk\": r.profit_last_year, \"Spolehlivost\": r.reliability, \"Zbývá let\": r.left, \"Teď\": r.now, lon: r.lon, lat: r.lat}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "hideFrom": {
+              "tooltip": false,
+              "viz": false,
+              "legend": false
+            }
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hodnocení"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 38
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 50
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Čeká"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-YlRd"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vozidla"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Podíl"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0.0001
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stav"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Vyžaduje pozornost",
+                        "color": "#e5484d",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "Ke sledování",
+                        "color": "#f5a524",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "V pořádku",
+                        "color": "#30a46c",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 1
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vytížení"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#30a46c",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0.8
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Loňský zisk"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Spolehlivost"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Zbývá let"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vyrobeno za rok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vytvořeno za rok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Přepraveno"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Populace"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Linka"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-cs-cd?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stanice"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Město"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-opportunities-cs-cd?var-town=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Průmysl"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-opportunities-cs-cd?var-town=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vozidlo"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-fleet-cs-cd?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lon"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lat"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from_lon"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from_lat"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "to_lon"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "to_lat"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "viz": false,
+                  "legend": false
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "view": {
+          "id": "fit",
+          "allLayers": true,
+          "padding": 30,
+          "zoom": 7,
+          "maxZoom": 9,
+          "noRepeat": true
+        },
+        "controls": {
+          "showZoom": true,
+          "mouseWheelZoom": true,
+          "showAttribution": false,
+          "showScale": false,
+          "showMeasure": false,
+          "showDebug": false
+        },
+        "basemap": {
+          "type": "xyz",
+          "name": "Herní mapa",
+          "noRepeat": true,
+          "config": {
+            "url": "/public/maps/openttd/${game:percentencode}/{z}/{x}/{y}.png?v=${mapversion}",
+            "attribution": "OpenTTD",
+            "minZoom": 0,
+            "maxZoom": 4
+          }
+        },
+        "layers": [
+          {
+            "type": "markers",
+            "name": "Trasy linek",
+            "tooltip": false,
+            "filterData": {
+              "id": "byRefId",
+              "options": "A"
+            },
+            "location": {
+              "mode": "auto"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "field": "Stav",
+                  "fixed": "#338ced"
+                },
+                "opacity": 1,
+                "size": {
+                  "fixed": 5,
+                  "min": 5,
+                  "max": 5
+                },
+                "lineWidth": 3,
+                "symbol": {
+                  "fixed": "img/icons/marker/circle.svg",
+                  "mode": "fixed"
+                },
+                "symbolAlign": {
+                  "horizontal": "center",
+                  "vertical": "center"
+                },
+                "rotation": {
+                  "fixed": 0,
+                  "min": -360,
+                  "max": 360,
+                  "mode": "mod"
+                },
+                "textConfig": {
+                  "fontSize": 12,
+                  "offsetX": 0,
+                  "offsetY": 0,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          },
+          {
+            "type": "markers",
+            "name": "Linky",
+            "tooltip": true,
+            "filterData": {
+              "id": "byRefId",
+              "options": "B"
+            },
+            "location": {
+              "mode": "coords",
+              "latitude": "lat",
+              "longitude": "lon"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "field": "Stav",
+                  "fixed": "#338ced"
+                },
+                "opacity": 1,
+                "size": {
+                  "fixed": 5,
+                  "min": 5,
+                  "max": 5
+                },
+                "lineWidth": 1,
+                "symbol": {
+                  "fixed": "img/icons/marker/circle.svg",
+                  "mode": "fixed"
+                },
+                "symbolAlign": {
+                  "horizontal": "center",
+                  "vertical": "center"
+                },
+                "rotation": {
+                  "fixed": 0,
+                  "min": -360,
+                  "max": 360,
+                  "mode": "mod"
+                },
+                "textConfig": {
+                  "fontSize": 12,
+                  "offsetX": 0,
+                  "offsetY": 0,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          },
+          {
+            "type": "markers",
+            "name": "Stanice",
+            "tooltip": true,
+            "filterData": {
+              "id": "byRefId",
+              "options": "C"
+            },
+            "location": {
+              "mode": "coords",
+              "latitude": "lat",
+              "longitude": "lon"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "field": "Hodnocení",
+                  "fixed": "#338ced"
+                },
+                "opacity": 0.85,
+                "size": {
+                  "fixed": 5,
+                  "min": 5,
+                  "max": 24,
+                  "field": "Čeká"
+                },
+                "lineWidth": 1,
+                "symbol": {
+                  "fixed": "img/icons/marker/circle.svg",
+                  "mode": "fixed"
+                },
+                "symbolAlign": {
+                  "horizontal": "center",
+                  "vertical": "center"
+                },
+                "rotation": {
+                  "fixed": 0,
+                  "min": -360,
+                  "max": 360,
+                  "mode": "mod"
+                },
+                "textConfig": {
+                  "fontSize": 12,
+                  "offsetX": 0,
+                  "offsetY": 0,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          },
+          {
+            "type": "markers",
+            "name": "Vozidla",
+            "tooltip": true,
+            "filterData": {
+              "id": "byRefId",
+              "options": "D"
+            },
+            "location": {
+              "mode": "coords",
+              "latitude": "lat",
+              "longitude": "lon"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "field": "Stav",
+                  "fixed": "#338ced"
+                },
+                "opacity": 1,
+                "size": {
+                  "fixed": 7,
+                  "min": 7,
+                  "max": 7
+                },
+                "lineWidth": 1,
+                "symbol": {
+                  "fixed": "img/icons/marker/star.svg",
+                  "mode": "fixed"
+                },
+                "symbolAlign": {
+                  "horizontal": "center",
+                  "vertical": "center"
+                },
+                "rotation": {
+                  "fixed": 0,
+                  "min": -360,
+                  "max": 360,
+                  "mode": "mod"
+                },
+                "textConfig": {
+                  "fontSize": 12,
+                  "offsetX": 0,
+                  "offsetY": 0,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          }
+        ],
+        "tooltip": {
+          "mode": "details"
+        }
+      },
+      "transformations": [
+        {
+          "id": "spatial",
+          "options": {
+            "action": "modify",
+            "source": {
+              "mode": "coords",
+              "longitude": "from_lon",
+              "latitude": "from_lat"
+            },
+            "modify": {
+              "op": "lineBuilder",
+              "target": {
+                "mode": "coords",
+                "longitude": "to_lon",
+                "latitude": "to_lat"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Vozidla",
+      "description": "Vozidla linky od toho, které vydělalo nejméně. Vozidlo mladší než dva roky ještě nemělo celý rok na to, aby něco vydělalo.",
+      "gridPos": {
+        "x": 14,
+        "y": 3,
+        "w": 10,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"profit_last_year\" or r._field == \"profit_this_year\" or r._field == \"age_days\" or r._field == \"reliability\" or r._field == \"load\" or r._field == \"capacity\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> map(fn: (r) => ({r with _value: if r._field == \"profit_this_year\" or r._field == \"profit_last_year\" then r._value * 41 else r._value}))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> pivot(rowKey: [\"company_name\", \"vehicle_type\", \"vehicle\", \"line\", \"route\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with\n      age: float(v: r.age_days) / 365.25,\n      use: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0,\n  }))\n  |> sort(columns: [\"profit_last_year\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vozidlo"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-fleet-cs-cd?var-vehicle=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Loňský zisk"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Letos"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "count:Kč"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stáří (roky)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Spolehlivost"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Využito"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "vehicle": true,
+              "profit_last_year": true,
+              "profit_this_year": true,
+              "age": true,
+              "reliability": true,
+              "use": true
+            },
+            "indexByName": {
+              "vehicle": 0,
+              "profit_last_year": 1,
+              "profit_this_year": 2,
+              "age": 3,
+              "reliability": 4,
+              "use": 5
+            },
+            "renameByName": {
+              "vehicle": "Vozidlo",
+              "profit_last_year": "Loňský zisk",
+              "profit_this_year": "Letos",
+              "age": "Stáří (roky)",
+              "reliability": "Spolehlivost",
+              "use": "Využito"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Využití kapacity",
+      "description": "Podíl kapacity jejích vozidel, který byl v každém snímku naložen. Jeden snímek může linku zachytit v nevhodné chvíli; jejich řada ukáže, jak plná jezdí.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 5,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"load\" or r._field == \"capacity\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, \"Využito\": if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0}))\n  |> sort(columns: [\"_time\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "lineInterpolation": "stepAfter",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "axisPlacement": "auto"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Využito"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Čeká na její spoje",
+      "description": "Co na každé její zastávce čeká v každém snímku na další zastávku linky, z nákladu, který linka vozí. Náklad, který tam čeká na jinou linku, se nepočítá. Hromada, která stále roste, potřebuje víc vozidel nebo větší.",
+      "gridPos": {
+        "x": 5,
+        "y": 13,
+        "w": 7,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> map(fn: (r) => ({_value: r.origin + \" → \" + r.destination}))\n    |> findColumn(fn: (key) => true, column: \"_value\")\n\ncargoes = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> findColumn(fn: (key) => true, column: \"cargo\")\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"waiting\"))\n  |> filter(fn: (r) => contains(value: r.origin + \" → \" + r.destination, set: hops) and contains(value: r.cargo, set: cargoes))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"origin\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"origin\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "lineInterpolation": "stepAfter",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "axisPlacement": "auto"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Spoje",
+      "description": "Každý spoj linky, ze zastávky do další: co na něj čeká a kolik by jeho vozidla za měsíc uvezla, kolik odvezla a kolik mají podle plánu odvézt, jak to vede herní graf toku nákladu. Vytížení je větší z přepraveného a plánu jako podíl kapacity. V těchto číslech jsou i jiné linky, které obsluhují stejný spoj.",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ncargoNames = [\"Passengers\": \"Cestující\", \"Coal\": \"Uhlí\", \"Mail\": \"Pošta\", \"Oil\": \"Ropa\", \"Livestock\": \"Dobytek\", \"Goods\": \"Zboží\", \"Grain\": \"Zrní\", \"Wood\": \"Dřevo\", \"Iron Ore\": \"Železná ruda\", \"Steel\": \"Ocel\", \"Valuables\": \"Cennosti\", \"Wheat\": \"Pšenice\", \"Paper\": \"Papír\", \"Gold\": \"Zlato\", \"Food\": \"Jídlo\", \"Rubber\": \"Kaučuk\", \"Fruit\": \"Ovoce\", \"Maize\": \"Kukuřice\", \"Copper Ore\": \"Měděná ruda\", \"Water\": \"Voda\", \"Diamonds\": \"Diamanty\", \"Sugar\": \"Cukr\", \"Toys\": \"Hračky\", \"Batteries\": \"Baterie\", \"Sweets\": \"Bonbony\", \"Toffee\": \"Karamel\", \"Cola\": \"Kola\", \"Candyfloss\": \"Cukrová vata\", \"Bubbles\": \"Bubliny\", \"Plastic\": \"Plast\", \"Fizzy Drinks\": \"Limonáda\", \"Mixed\": \"Smíšený\", \"None\": \"Žádný\"]\ncargoName = (v) => dict.get(dict: cargoNames, key: v, default: v)\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.line == ${oneline:doublequote})\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: cargoName(v: r.cargo),\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\ncarried\n  |> map(fn: (r) => ({r with cargo: cargoName(v: r.cargo)}))\n  |> sort(columns: [\"queued\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Odkud"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Kam"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Zobrazit podrobnosti",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Náklad"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Čeká"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Kapacita"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Přepraveno"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Plán"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vytížení"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#30a46c",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0.8
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "origin": true,
+              "destination": true,
+              "cargo": true,
+              "queued": true,
+              "room": true,
+              "usage": true,
+              "planned": true,
+              "busy": true
+            },
+            "indexByName": {
+              "origin": 0,
+              "destination": 1,
+              "cargo": 2,
+              "queued": 3,
+              "room": 4,
+              "usage": 5,
+              "planned": 6,
+              "busy": 7
+            },
+            "renameByName": {
+              "origin": "Odkud",
+              "destination": "Kam",
+              "cargo": "Náklad",
+              "queued": "Čeká",
+              "room": "Kapacita",
+              "usage": "Přepraveno",
+              "planned": "Plán",
+              "busy": "Vytížení"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

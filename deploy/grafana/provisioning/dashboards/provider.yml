@@ -40,6 +40,33 @@ providers:
     options:
       path: /etc/grafana/dashboards/single-company-cz
 
+  - name: OpenTTD multi company cargo distribution
+    type: file
+    folder: Multi company cargo distribution
+    folderUid: openttd-multi-company-cargodist
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards/multi-company-cargodist
+
+  - name: OpenTTD single company cargo distribution
+    type: file
+    folder: Single company cargo distribution
+    folderUid: openttd-single-company-cargodist
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards/single-company-cargodist
+
+  - name: OpenTTD multi company CZ cargo distribution
+    type: file
+    folder: Multi company CZ cargo distribution
+    folderUid: openttd-multi-company-cz-cargodist
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards/multi-company-cz-cargodist
+
   - name: OpenTTD single company CZ cargo distribution
     type: file
     folder: Single company CZ cargo distribution

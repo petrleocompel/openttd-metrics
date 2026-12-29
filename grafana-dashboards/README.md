@@ -4,7 +4,8 @@ Dashboards for the metrics the bridge writes. Each one fits a 1920×1080 screen 
 scrolling, except *OpenTTD Metrics*. The *Dashboards* menu in the top right corner leads
 to the others of the same set, keeping the selected game and time range.
 
-There are five sets of the same dashboards, one directory each:
+There are eight sets of the same dashboards, one directory each: four for a game that
+hands cargo out manually and the same four for a game with cargo distribution.
 
 | Directory | Grafana folder | For |
 | --- | --- | --- |
@@ -12,12 +13,16 @@ There are five sets of the same dashboards, one directory each:
 | [`single-company/`](single-company/) | Single company | A game with one company. Nothing mentions a company: no variable, no column, no legend entry. If the game does have several companies, their numbers are added up. |
 | [`multi-company-cz/`](multi-company-cz/) | Multi company CZ | The multi-company set in Czech. |
 | [`single-company-cz/`](single-company-cz/) | Single company CZ | The single-company set in Czech. |
-| [`single-company-cz-cargodist/`](single-company-cz-cargodist/) | Single company CZ cargo distribution | The single-company set in Czech for a game that plays with [cargo distribution](#cargo-distribution): six dashboards differ and *OpenTTD Links* is added. |
+| [`multi-company-cargodist/`](multi-company-cargodist/) | Multi company cargo distribution | The multi-company set for a game that plays with [cargo distribution](#cargo-distribution): six dashboards differ and *OpenTTD Links* is added. |
+| [`single-company-cargodist/`](single-company-cargodist/) | Single company cargo distribution | The single-company set for cargo distribution. |
+| [`multi-company-cz-cargodist/`](multi-company-cz-cargodist/) | Multi company CZ cargo distribution | The multi-company set for cargo distribution in Czech. |
+| [`single-company-cz-cargodist/`](single-company-cz-cargodist/) | Single company CZ cargo distribution | The single-company set for cargo distribution in Czech. |
 
 All sets can be installed side by side; their UIDs and tags differ (`openttd-lines`,
-`openttd-lines-single`, `openttd-lines-cs`, `openttd-lines-single-cs`,
-`openttd-lines-single-cs-cd`; tags `openttd`, `openttd-single-company`, `openttd-cs`,
-`openttd-single-company-cs`, `openttd-single-company-cs-cargodist`).
+`openttd-lines-single`, `openttd-lines-cs`, `openttd-lines-single-cs`; tags `openttd`,
+`openttd-single-company`, `openttd-cs`, `openttd-single-company-cs`). The sets for cargo
+distribution add `-cd` to the UID and `-cargodist` to the tag (`openttd-lines-single-cs-cd`,
+`openttd-single-company-cs-cargodist`).
 
 | File | Dashboard | Answers | Data source |
 | --- | --- | --- | --- |
@@ -40,7 +45,7 @@ All sets can be installed side by side; their UIDs and tags differ (`openttd-lin
 | `openttd-subsidies.json` | OpenTTD Subsidies | Which subsidies are on offer, for how long, are there stations at both ends already, and which are awarded? | Savegame, a map for the map and the distances |
 | `openttd-models.json` | OpenTTD Vehicle Models | What does each vehicle model earn per vehicle, how reliable is it, and which models are past their best or no longer sold? Filter: vehicle type. | Savegame |
 | `openttd-infrastructure.json` | OpenTTD Infrastructure | How much rail, road, signals, canals, station tiles and airports have been built, how did that grow, and what does it cost a month? | Savegame |
-| `openttd-links.json` | OpenTTD Links | Which links of the cargo distribution carry more than they hold, which carry nothing, and where does cargo wait without a route? Filters: cargo, station name. Only in the set for cargo distribution. | Savegame, a map for the map |
+| `openttd-links.json` | OpenTTD Links | Which links of the cargo distribution carry more than they hold, which carry nothing, and where does cargo wait without a route? Filters: cargo, station name. Only in the sets for cargo distribution. | Savegame, a map for the map |
 | `openttd-metrics.json` | OpenTTD Metrics | Long scrolling dashboard, with the industry panel for the optional GameScript. | Admin port, GameScript |
 
 Dashboards marked *Savegame* stay empty until the bridge reads the server's savegames;
@@ -51,7 +56,7 @@ so *Opportunities*, *Acceptance* and *Towns and Industries* have no company filt
 set.
 
 *Subsidies*, *Vehicle Models* and *Infrastructure* show what the bridge reports since
-version 2.10.0, and the set for cargo distribution what it reports since 2.11.0.
+version 2.10.0, and the sets for cargo distribution what it reports since 2.11.0.
 
 ## From one dashboard to the next
 
@@ -86,8 +91,8 @@ goes over each **link**: one cargo from one station straight to the next one. Ca
 link that is full stays at the station while vehicles to other places leave half empty,
 so a pile at a station no longer says which line is short of vehicles.
 
-The set in `single-company-cz-cargodist/` reads the game's own link graph instead. The
-other sets do not use it and stay as they are, for a game with *manual* distribution or
+The sets whose directory ends in `-cargodist` read the game's own link graph instead. The
+other four do not use it and stay as they are, for a game with *manual* distribution or
 for going back to it. For a link the game knows, each a month's worth:
 
 | | |

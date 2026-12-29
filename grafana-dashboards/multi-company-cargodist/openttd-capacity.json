@@ -1,0 +1,1643 @@
+{
+  "uid": "openttd-capacity-cd",
+  "title": "OpenTTD Capacity",
+  "tags": [
+    "openttd-cargodist"
+  ],
+  "description": "Where a line needs more vehicles and where it has more than it fills, for a game with cargo distribution. Cargo there waits for one particular next station, so every line is set against what waits for the links it serves: from each of its stops to the next. How full its vehicles travel is what the game measured on those links over the last months. Needs the savegame reader (OTTD_SAVE_DIR).",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "timepicker": {
+    "refresh_intervals": [
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Dashboards",
+      "tags": [
+        "openttd-cargodist"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1
+      },
+      {
+        "name": "game",
+        "label": "Game",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
+        "current": {}
+      },
+      {
+        "name": "company",
+        "label": "Company",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "options": [],
+        "refresh": 2,
+        "sort": 1,
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"openttd\", tag: \"company_name\", predicate: (r) => r.game == \"${game}\")",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "name": "type",
+        "label": "Vehicle type",
+        "type": "custom",
+        "hide": 0,
+        "multi": true,
+        "includeAll": true,
+        "query": "Trains : train,Road vehicles : road,Aircraft : aircraft,Ships : ship",
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Trains",
+            "value": "train"
+          },
+          {
+            "selected": false,
+            "text": "Road vehicles",
+            "value": "road"
+          },
+          {
+            "selected": false,
+            "text": "Aircraft",
+            "value": "aircraft"
+          },
+          {
+            "selected": false,
+            "text": "Ships",
+            "value": "ship"
+          }
+        ]
+      },
+      {
+        "name": "line",
+        "label": "Line name contains",
+        "type": "textbox",
+        "hide": 0,
+        "query": "",
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Lines and cargoes",
+      "description": "Lines with vehicles that carry something, counted once for every cargo they carry.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> count(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Far behind",
+      "description": "Lines with 5 or more loads of their whole fleet waiting for their links.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> filter(fn: (r) => r.verdict == 0)\n  |> count(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#e5484d",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Too few vehicles",
+      "description": "Lines with at least a whole fleet's load waiting for their links, or with a stop rated below 38 % for their cargo.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> filter(fn: (r) => r.verdict == 1)\n  |> count(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Could spare some",
+      "description": "Lines with several vehicles, less than 10 % of a fleet's load waiting, every stop rated 62 % or better and less than 30 % of the capacity of their links used over the last months.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> filter(fn: (r) => r.verdict == 3)\n  |> count(column: \"vehicles\")\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "#338ced",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "In use",
+      "description": "Share of the capacity of the links of these lines that was used over the last months, as the game's link graph has it. Vehicles that carry cargo one way and return empty cannot get much above half.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> group(columns: [])\n  |> reduce(\n      identity: {usage: 0, room: 0},\n      fn: (r, accumulator) => ({\n          usage: accumulator.usage + r.usage,\n          room: accumulator.room + r.room,\n      }),\n  )\n  |> group()\n  |> map(fn: (r) => ({_value: if r.room > 0 then float(v: r.usage) / float(v: r.room) else 0.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Furthest behind",
+      "description": "The line with the most cargo waiting for its links for what its vehicles hold.",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> sort(columns: [\"fills\"], desc: true)\n  |> limit(n: 1)\n  |> keep(columns: [\"place\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^place$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Emptiest",
+      "description": "The line with several vehicles that used the least of the capacity of its links.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> filter(fn: (r) => r.vehicles > 1)\n  |> sort(columns: [\"use\"], desc: false)\n  |> limit(n: 1)\n  |> keep(columns: [\"place\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^place$/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Snapshot age",
+      "description": "Age of the savegame this dashboard shows. The bridge reads every autosave the server writes (every 10 minutes by default); the server does not save while it is paused.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 3
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r.game == \"${game}\" and (r._field == \"vehicles\"))\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30a46c",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1800
+              },
+              {
+                "color": "#e5484d",
+                "value": 7200
+              }
+            ]
+          },
+          "decimals": 0,
+          "noValue": "No snapshot"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Most waiting for what the line holds",
+      "description": "The 12 lines with the most cargo waiting for their links, counted in loads of all their vehicles together: at 2 the whole fleet would have to load twice to clear what waits now.",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 7,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> sort(columns: [\"fills\"], desc: true)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.place, \"Fleet loads waiting\": r.fills}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              },
+              {
+                "color": "#f5a524",
+                "value": 1.0
+              },
+              {
+                "color": "#e5484d",
+                "value": 5.0
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "place",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Lines and what waits for them",
+      "description": "Every line and cargo, the ones that need vehicles first. Waiting adds up what waits for the links of the line, from each stop to the next, and its part of the cargo at its stops that waits for any station; No route is that part. What several lines could take is split between them by what their vehicles hold. Fleet loads is all of it in loads of the line's vehicles together. In use is what the game measured on the links over the last months, and Planned what the game plans to send over them, both as a share of their capacity: above 100 % the game hands the line more than it can carry.",
+      "gridPos": {
+        "x": 7,
+        "y": 3,
+        "w": 17,
+        "h": 10
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> sort(columns: [\"fills\"], desc: true)\n  |> sort(columns: [\"verdict\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Line"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-cd?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cargo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Veh."
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Capacity"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In use"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Planned"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 1.0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Waiting"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No route"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Fleet loads"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 1.0
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 5.0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lowest rating"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#e5484d",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 38
+                    },
+                    {
+                      "color": "#30a46c",
+                      "value": 50
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "-1": {
+                        "text": "–",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 155
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Verdict"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Far behind",
+                        "color": "#e5484d",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "More vehicles",
+                        "color": "#f5a524",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "Fine",
+                        "color": "#30a46c",
+                        "index": 2
+                      },
+                      "3": {
+                        "text": "Could spare some",
+                        "color": "#338ced",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Company"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "line": true,
+              "cargo": true,
+              "vehicles": true,
+              "capacity": true,
+              "use": true,
+              "plan": true,
+              "waiting": true,
+              "loose": true,
+              "fills": true,
+              "rating": true,
+              "verdict": true,
+              "company_name": true
+            },
+            "indexByName": {
+              "line": 0,
+              "cargo": 1,
+              "vehicles": 2,
+              "capacity": 3,
+              "use": 4,
+              "plan": 5,
+              "waiting": 6,
+              "loose": 7,
+              "fills": 8,
+              "rating": 9,
+              "verdict": 10,
+              "company_name": 11
+            },
+            "renameByName": {
+              "line": "Line",
+              "cargo": "Cargo",
+              "vehicles": "Veh.",
+              "capacity": "Capacity",
+              "use": "In use",
+              "plan": "Planned",
+              "waiting": "Waiting",
+              "loose": "No route",
+              "fills": "Fleet loads",
+              "rating": "Lowest rating",
+              "verdict": "Verdict",
+              "company_name": "Company"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "barchart",
+      "title": "Emptiest links",
+      "description": "The 12 lines with several vehicles that used the least of the capacity of their links over the last months. A link several lines serve counts for each of them.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 7,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\nloads\n  |> filter(fn: (r) => r.vehicles > 1)\n  |> sort(columns: [\"use\"], desc: false)\n  |> limit(n: 12)\n  |> map(fn: (r) => ({place: r.place, \"In use\": r.use}))\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "auto",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#338ced",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "place",
+        "barWidth": 0.82,
+        "groupWidth": 0.75,
+        "barRadius": 0.1,
+        "showValue": "auto",
+        "stacking": "none",
+        "xTickLabelMaxLength": 34,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Links of these lines",
+      "description": "Every link of each line, from a stop to the next, with what waits for it at the first of the two, the largest piles first. For this line is the part that falls to the line when other lines serve the link too. Load is the larger of what the link carried and what the game plans to send over it, as a share of its capacity: the colour the game's own link graph gives it.",
+      "gridPos": {
+        "x": 7,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nnewest = if exists snapshot then snapshot else time(v: 0)\n\nfleet = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"load\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> group(columns: [\"company_name\", \"vehicle_type\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicles: 0, capacity: 0, load: 0},\n        fn: (r, accumulator) => ({\n            vehicles: accumulator.vehicles + 1,\n            capacity: accumulator.capacity + r.capacity,\n            load: accumulator.load + r.load,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.capacity > 0)\n\nhops = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_line_hop\" and r.game == \"${game}\" and (r._field == \"vehicles\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"company_name\", \"line\", \"origin\", \"destination\"])\n\nlinks = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_link\" and r.game == \"${game}\" and (r._field == \"capacity\" or r._field == \"usage\" or r._field == \"planned\" or r._field == \"waiting\" or r._field == \"travel_days\" or r._field == \"linked\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> filter(fn: (r) => r.linked == 1)\n    |> map(fn: (r) => ({r with busiest: if r.planned > r.usage then r.planned else r.usage}))\n    |> map(fn: (r) => ({r with\n        load: if r.capacity > 0 then float(v: r.busiest) / float(v: r.capacity) else 0.0,\n        full: if r.capacity > 0 then float(v: r.usage) / float(v: r.capacity) else 0.0,\n    }))\n    |> keep(columns: [\"origin\", \"destination\", \"cargo\", \"capacity\", \"usage\", \"planned\", \"waiting\", \"load\"])\n    |> rename(columns: {capacity: \"room\", waiting: \"queued\", load: \"busy\"})\n\nserved = join(tables: {hop: join(tables: {hop: hops, fleet: fleet}, on: [\"company_name\", \"line\"]), link: links}, on: [\"origin\", \"destination\", \"cargo\"])\n\nsharing = served\n    |> group(columns: [\"origin\", \"destination\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\ncarried = join(tables: {link: served, all: sharing}, on: [\"origin\", \"destination\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.queued) * float(v: r.capacity) / float(v: r.serving)}))\n\ncalls = hops\n    |> group(columns: [\"company_name\", \"line\", \"origin\"])\n    |> limit(n: 1)\n    |> group()\n    |> map(fn: (r) => ({company_name: r.company_name, line: r.line, station: r.origin}))\n\npiles = from(bucket: \"openttd\")\n    |> range(start: newest, stop: time(v: uint(v: newest) + uint(v: 1000000000)))\n    |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"unrouted\" or r._field == \"rating\"))\n    |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n    |> group()\n    |> keep(columns: [\"station\", \"cargo\", \"unrouted\", \"rating\"])\n\nstops = join(tables: {stop: join(tables: {call: calls, pile: piles}, on: [\"station\"]), fleet: fleet}, on: [\"company_name\", \"line\", \"cargo\"])\n\ncalling = stops\n    |> group(columns: [\"station\", \"cargo\"])\n    |> sum(column: \"capacity\")\n    |> group()\n    |> rename(columns: {capacity: \"serving\"})\n\nspread = join(tables: {stop: stops, all: calling}, on: [\"station\", \"cargo\"])\n    |> map(fn: (r) => ({r with share: float(v: r.unrouted) * float(v: r.capacity) / float(v: r.serving)}))\n\nrouted = carried\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0},\n        fn: (r, accumulator) => ({\n            routed: accumulator.routed + r.share,\n            room: accumulator.room + r.room,\n            usage: accumulator.usage + r.usage,\n            planned: accumulator.planned + r.planned,\n            busy: if r.busy > accumulator.busy then r.busy else accumulator.busy,\n        }),\n    )\n    |> group()\n\nunrouted = spread\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {loose: 0.0, rating: 1000},\n        fn: (r, accumulator) => ({\n            loose: accumulator.loose + r.share,\n            rating: if r.rating < accumulator.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n\nloads = union(tables: [fleet, routed, unrouted])\n    |> group(columns: [\"company_name\", \"line\", \"cargo\"])\n    |> reduce(\n        identity: {vehicle_type: \"\", vehicles: 0, capacity: 0, load: 0, routed: 0.0, room: 0, usage: 0, planned: 0, busy: 0.0, loose: 0.0, rating: -1},\n        fn: (r, accumulator) => ({\n            vehicle_type: if exists r.vehicle_type then r.vehicle_type else accumulator.vehicle_type,\n            vehicles: if exists r.vehicles then r.vehicles else accumulator.vehicles,\n            capacity: if exists r.capacity then r.capacity else accumulator.capacity,\n            load: if exists r.load then r.load else accumulator.load,\n            routed: if exists r.routed then r.routed else accumulator.routed,\n            room: if exists r.room then r.room else accumulator.room,\n            usage: if exists r.usage then r.usage else accumulator.usage,\n            planned: if exists r.planned then r.planned else accumulator.planned,\n            busy: if exists r.busy then r.busy else accumulator.busy,\n            loose: if exists r.loose then r.loose else accumulator.loose,\n            rating: if exists r.rating then r.rating else accumulator.rating,\n        }),\n    )\n    |> group()\n    |> filter(fn: (r) => r.vehicles > 0)\n    |> map(fn: (r) => ({r with\n        waiting: r.routed + r.loose,\n        fills: (r.routed + r.loose) / float(v: r.capacity),\n        use: if r.room > 0 then float(v: r.usage) / float(v: r.room) else float(v: r.load) / float(v: r.capacity),\n        plan: if r.room > 0 then float(v: r.planned) / float(v: r.room) else 0.0,\n        cargo: r.cargo,\n    }))\n    |> map(fn: (r) => ({r with\n        verdict: if r.fills >= 5.0 then 0\n            else if r.fills >= 1.0 or (r.rating >= 0 and r.rating < 38) then 1\n            else if r.vehicles > 1 and r.fills < 0.1 and r.use < 0.3 and r.rating >= 62 then 3 else 2,\n        place: r.line + \" · \" + r.cargo,\n    }))\n\ncarried\n  |> sort(columns: [\"queued\"], desc: true)\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "From"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "To"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-station-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Line"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show details",
+                    "targetBlank": false,
+                    "url": "/d/openttd-line-cd?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cargo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Waiting"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "For this line"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 135
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Load"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 2
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#30a46c",
+                      "value": null
+                    },
+                    {
+                      "color": "#f5a524",
+                      "value": 0.8
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "origin": true,
+              "destination": true,
+              "line": true,
+              "cargo": true,
+              "queued": true,
+              "share": true,
+              "busy": true
+            },
+            "indexByName": {
+              "origin": 0,
+              "destination": 1,
+              "line": 2,
+              "cargo": 3,
+              "queued": 4,
+              "share": 5,
+              "busy": 6
+            },
+            "renameByName": {
+              "origin": "From",
+              "destination": "To",
+              "line": "Line",
+              "cargo": "Cargo",
+              "queued": "Waiting",
+              "share": "For this line",
+              "busy": "Load"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Capacity in use",
+      "description": "Share of the capacity of the selected lines that was loaded at each snapshot, by vehicle type.",
+      "gridPos": {
+        "x": 19,
+        "y": 13,
+        "w": 5,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "import \"dict\"\n\ntransports = [\"train\": \"Trains\", \"road\": \"Road vehicles\", \"aircraft\": \"Aircraft\", \"ship\": \"Ships\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_line\" and r.game == \"${game}\" and (r._field == \"load\" or r._field == \"capacity\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.line =~ /(?i)${line:regex}/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"vehicle_type\", \"_field\"])\n  |> sum()\n  |> group()\n  |> pivot(rowKey: [\"_time\", \"vehicle_type\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({_time: r._time, vehicle_type: transport(v: r.vehicle_type),\n      _value: if r.capacity > 0 then float(v: r.load) / float(v: r.capacity) else 0.0}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"vehicle_type\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "lineInterpolation": "stepAfter",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "axisPlacement": "auto"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Trains"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Road vehicles"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Aircraft"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ships"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      }
+    }
+  ]
+}

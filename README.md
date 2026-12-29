@@ -79,9 +79,9 @@ company selector, column and legend removed), and both of them in Czech
 ([`multi-company-cz/`](grafana-dashboards/multi-company-cz/),
 [`single-company-cz/`](grafana-dashboards/single-company-cz/)).
 
-A fifth set, [`single-company-cz-cargodist/`](grafana-dashboards/single-company-cz-cargodist/),
-is for a game that plays with cargo distribution: it sets lines and stations against the
-links of the game's link graph and adds **OpenTTD Links**. See
+Each of the four also exists for a game that plays with cargo distribution, in the
+directories that end in `-cargodist`: those set lines and stations against the links of
+the game's link graph and add **OpenTTD Links**. See
 [Cargo distribution](grafana-dashboards/README.md#cargo-distribution).
 
 Money is shown in Czech koruna, converted at the game's own rate. Another currency is one

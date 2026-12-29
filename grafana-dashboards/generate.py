@@ -149,7 +149,8 @@ STATION_TYPE = '(if exists r.facilities then r.facilities else "") =~ /(^|\\+)($
 #: with cargo distribution).
 VARIANTS = (("multi-company", False, "en", False), ("single-company", True, "en", False),
             ("multi-company-cz", False, "cs", False), ("single-company-cz", True, "cs", False),
-            ("single-company-cz-cargodist", True, "cs", True))
+            ("multi-company-cargodist", False, "en", True), ("single-company-cargodist", True, "en", True),
+            ("multi-company-cz-cargodist", False, "cs", True), ("single-company-cz-cargodist", True, "cs", True))
 #: The texts of every language but English: language -> module with ``TEXT``
 #: (what the dashboards say), ``CARGO`` and ``INDUSTRIES`` (what the game calls things).
 LANGUAGES = {"cs": czech}
@@ -977,6 +978,7 @@ def stations():
     # With cargo distribution the table also says what of the pile changes
     # vehicles here and what the game has planned no way for.
     routes = [("transfer", "Transfer", "short", width(85)), ("unrouted", "No route", "short", width(90))]
+    tight = CARGODIST and not SINGLE
     d.table(
         "Stations and cargo", 9, 3, 15, 10,
         pivoted(STATION_CARGO, ["waiting", "rating", "days_since_pickup"] + [c[0] for c in routes] * CARGODIST,
@@ -988,13 +990,13 @@ def stations():
         + (" Of what waits, Transfer came from another station and changes vehicles here, and No route "
            "waits for any station: the game has planned no way for it." if CARGODIST else ""),
         [("station", "Station", None, link("openttd-station", "onestation")),
-         ("facilities", "Type", None, width(190)),
-         ("town", "Town", None, width(120)), ("cargo", "Cargo", None, width(110)),
+         ("facilities", "Type", None, width(150 if tight else 190)),
+         ("town", "Town", None, width(105 if tight else 120)), ("cargo", "Cargo", None, width(100 if tight else 110)),
          ("waiting", "Waiting", "short", width(85))] + routes * CARGODIST
-        + [("rating", "Rating", "percent", gauge(RATING_STEPS)),
-         ("days_since_pickup", "Days since pickup", "none", width(140) + color_text(
+        + [("rating", "Rating", "percent", gauge(RATING_STEPS) + (width(130) if tight else [])),
+         ("days_since_pickup", "Days since pickup", "none", width(150 if CARGODIST else 140) + color_text(
              [{"color": "text", "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}])),
-         ("company_name", "Company", None, None)])
+         ("company_name", "Company", None, width(120) if tight else None)])
 
     d.timeseries(
         "Waiting at the six fullest stations", 0, 13, 9, 9,
@@ -2516,7 +2518,7 @@ def capacity_of_links():
         "the game plans to send over them, both as a share of their capacity: above 100 % the game "
         "hands the line more than it can carry.",
         [("line", "Line", None, link("openttd-line", "oneline")),
-         ("cargo", "Cargo", None, width(95)), ("vehicles", "Veh.", "none", width(55)),
+         ("cargo", "Cargo", None, width(95)), ("vehicles", "Veh.", "none", width(65)),
          ("capacity", "Capacity", "short", width(90)),
          ("use", "In use", "percentunit", width(80) + [{"id": "decimals", "value": 0}]),
          ("plan", "Planned", "percentunit", width(95) + [{"id": "decimals", "value": 0}] + color_text(
@@ -2526,10 +2528,10 @@ def capacity_of_links():
              [{"color": "text", "value": None}, {"color": AMBER, "value": BEHIND_LOADS},
               {"color": RED, "value": FAR_BEHIND_LOADS}])),
          ("rating", "Lowest rating", "percent",
-          gauge(RATING_STEPS) + [{"id": "mappings", "value": no_rating}] + width(160)),
-         ("verdict", "Verdict", None, width(150) + [{"id": "mappings", "value": verdicts},
-                                                    {"id": "custom.cellOptions", "value": {"type": "color-text"}}]),
-         ("company_name", "Company", None, None)])
+          gauge(RATING_STEPS) + [{"id": "mappings", "value": no_rating}] + width(t(155, 160))),
+         ("verdict", "Verdict", None, width(t(130, 150)) + [
+             {"id": "mappings", "value": verdicts}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]),
+         ("company_name", "Company", None, width(115))])
 
     d.bars("Emptiest links", 0, 13, 7, 9,
            loads + "loads\n  |> filter(fn: (r) => r.vehicles > 1)\n" + top.format("use", "false", 12)
@@ -2732,7 +2734,7 @@ def line_waiting_by_link(d, one):
          ("destination", "To", None, link("openttd-station", "onestation")),
          ("cargo", "Cargo", None, width(95)), ("queued", "Waiting", "short", width(80)),
          ("room", "Capacity", "short", width(100)), ("usage", "Carried", "short", width(115)),
-         ("planned", "Planned", "short", width(75)),
+         ("planned", "Planned", "short", width(95)),
          ("busy", "Load", "percentunit", width(100) + [{"id": "decimals", "value": 0}] + color_text(LOAD_STEPS))])
 
 
@@ -2901,7 +2903,7 @@ def station_with_links():
         "the cargo.",
         [("cargo", "Cargo", None, None), ("waiting", "Waiting", "short", width(80)),
          ("transfer", "Transfer", "short", width(95)), ("unrouted", "No route", "short", width(100)),
-         ("supply", "Per month", "short", width(95)),
+         ("supply", "Per month", "short", width(110)),
          ("rating", "Rating", "percent", width(105) + color_text(RATING_STEPS)),
          ("days_since_pickup", "Since pickup", "none", width(120) + color_text(
              [{"color": "text", "value": None}, {"color": AMBER, "value": 30}, {"color": RED, "value": 90}]))])
@@ -2932,7 +2934,7 @@ def station_with_links():
         [("destination", "To", None, link("openttd-station", "onestation")),
          ("cargo", "Cargo", None, width(95)), ("waiting", "Waiting", "short", width(80)),
          ("capacity", "Capacity", "short", width(100)), ("usage", "Carried", "short", width(115)),
-         ("planned", "Planned", "short", width(75)),
+         ("planned", "Planned", "short", width(95)),
          ("load", "Load", "percentunit", width(100) + [{"id": "decimals", "value": 0}] + color_text(LOAD_STEPS))])
     reach = "contains(value: r.line, set: lines)"
     d.worldmap(
