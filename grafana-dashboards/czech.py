@@ -1521,4 +1521,105 @@ TEXT = {
         "dobou ho vozidlo naposledy naložilo. Typ uvádí, z čeho se stanice skládá. Z toho, co čeká, "
         "přijel Přestup z jiné stanice a tady přestupuje a Bez trasy čeká na libovolnou stanici: hra pro "
         "něj nenaplánovala trasu.",
+
+    # ---- Advice --------------------------------------------------------------------------
+    "OpenTTD Advice": "OpenTTD Doporučení",
+    "What the network needs, for a game with cargo distribution: which lines to strengthen, where "
+    "other vehicles would do more than further ones, which lines to thin out and what to look at in "
+    "the game. Everything is worked out from the game's own link graph, a month of traffic: a link "
+    "is one cargo from a station to the next one its vehicles stop at, and it belongs to the lines "
+    "that travel it and have room for its cargo. The estimates are linear: add vehicles in steps and "
+    "look again a month or two of game time later. Needs the savegame reader (OTTD_SAVE_DIR) of "
+    "bridge 2.12 or newer.":
+        "Co síť potřebuje, pro hru s distribucí nákladu: které linky posílit, kde by jiná vozidla "
+        "pomohla víc než další, které linky prořídit a na co se podívat ve hře. Vše se počítá z herního "
+        "grafu toku nákladu, z měsíce provozu: spoj je jeden náklad ze stanice do další, kde jeho "
+        "vozidla zastavují, a patří linkám, které po něm jezdí a mají pro jeho náklad místo. Odhady "
+        "jsou lineární: přidávej vozidla po krocích a po měsíci či dvou herního času se podívej znovu. "
+        "Vyžaduje čtení uložených her (OTTD_SAVE_DIR) v bridge 2.12 nebo novějším.",
+    "Missing per month": "Chybí za měsíc",
+    "What the game plans to send over the links of the selected lines beyond what their vehicles "
+    "can carry, in a month, all cargoes together.":
+        "Kolik hra plánuje poslat po spojích vybraných linek nad to, co jejich vozidla uvezou, za "
+        "měsíc, všechny náklady dohromady.",
+    "To strengthen": "K posílení",
+    "Lines with links that have more to carry than fits, counted once for every cargo they carry.":
+        "Linky se spoji, které mají vézt víc, než se vejde, počítané jednou za každý náklad, který vozí.",
+    "To thin out": "K prořídnutí",
+    "Lines with several vehicles whose busiest link is loaded under 50 %.":
+        "Linky s více vozidly, jejichž nejvytíženější spoj je vytížen pod 50 %.",
+    "Other vehicles": "Jiná vozidla",
+    "Pairs of stations between which one cargo has more to carry than fits while the vehicles have "
+    "plenty of room for another.":
+        "Dvojice stanic, mezi nimiž má jeden náklad vézt víc, než se vejde, zatímco pro jiný mají "
+        "vozidla místa dost.",
+    "Overloaded links": "Přetížené spoje",
+    "Links that carried, or are planned to carry, more than their vehicles can hold.":
+        "Spoje, které přepravily nebo mají podle plánu přepravit víc, než jejich vozidla uvezou.",
+    "Long queues": "Dlouhé fronty",
+    "Links with 500 or more waiting for them, 6 months of their capacity or more.":
+        "Spoje, na které čeká 500 a víc kusů, aspoň 6 měsíců jejich kapacity.",
+    "Cargo left behind": "Náklad zůstává",
+    "Links with 200 or more waiting for them, more than 2 months of what they carried, although "
+    "their vehicles used under 60 % of their room.":
+        "Spoje, na které čeká 200 a víc kusů, víc než 2 měsíce toho, co přepravily, přestože jejich "
+        "vozidla využila pod 60 % svého místa.",
+    "Strengthen": "Posílit",
+    "Lines by the capacity they miss in a month, one row for every cargo: the mail vans of a train "
+    "are judged apart from its coaches. Capacity, Planned and Waiting are the line's part of the "
+    "links it travels. Load is the larger of planned and carried as a share of the capacity over "
+    "all its links, Worst the same on its worst link. More veh. is how many vehicles like those "
+    "that carry the cargo would bring the load down to 80 %: several times the "
+    "fleet means the line has outgrown its vehicles and needs longer trains or another kind of "
+    "transport. Two rows of one line are not added up; take the larger.":
+        "Linky podle kapacity, která jim za měsíc chybí, jeden řádek za každý náklad: poštovní vozy "
+        "vlaku se posuzují zvlášť od osobních. Kapacita, Plán a Čeká jsou podíl linky na spojích, po "
+        "kterých jezdí. Vytížení je větší z plánu a přepraveného jako podíl kapacity přes všechny její "
+        "spoje, Nejhorší totéž na jejím nejhorším spoji. Přidat voz. je, kolik vozidel, jako jsou ta, "
+        "která náklad vozí, by srazilo vytížení na 80 %: několikanásobek flotily znamená, že linka "
+        "svým vozidlům odrostla a potřebuje delší vlaky nebo jiný druh dopravy. Dva řádky jedné linky "
+        "se nesčítají; platí ten větší.",
+    "Missing": "Chybí",
+    "Worst": "Nejhorší",
+    "More veh.": "Přidat voz.",
+    "Thin out": "Prořídit",
+    "Lines with several vehicles whose busiest link, of any cargo, is loaded under 50 %, those with "
+    "the most vehicles to spare first. Keep is how many vehicles still leave that link at 80 %. Look "
+    "at the line before taking vehicles away: one that is full one way and empty the other is not "
+    "listed, but one whose links are new may be.":
+        "Linky s více vozidly, jejichž nejvytíženější spoj, ať veze cokoli, je vytížen pod 50 %; "
+        "nejdřív ty, které mohou uvolnit nejvíc vozidel. Nechat je, kolik vozidel ten spoj stále "
+        "udrží na 80 %. Než vozidla ubereš, podívej se na linku: ta, která je jedním směrem plná a "
+        "druhým prázdná, tu není, ale linka s novými spoji tu být může.",
+    "Keep": "Nechat",
+    "Busiest": "Špička",
+    "Other vehicles instead of more": "Jiná vozidla místo dalších",
+    "Two stations between which one cargo is loaded to 120 % or more while another, with room for "
+    "100 or more, stays under 40 %. The room is there, for the wrong cargo: swapping wagons or "
+    "vehicles helps before adding any. Each cargo is shown with its load: the larger of planned and "
+    "carried as a share of the capacity.":
+        "Dvě stanice, mezi nimiž je jeden náklad vytížen na 120 % a víc, zatímco jiný, s místem pro "
+        "100 a víc kusů, zůstává pod 40 %. Místo tam je, jen pro špatný náklad: výměna vozů nebo "
+        "vozidel pomůže dřív než přidávání. U každého nákladu je jeho vytížení: větší z plánu a "
+        "přepraveného jako podíl kapacity.",
+    "Overloaded cargo": "Přetížený náklad",
+    "Idle cargo": "Nevyužitý náklad",
+    "Months": "Měsíců",
+    "Queues": "Fronty",
+    "The long queues and the cargo left behind, by how many months of the link's capacity wait for "
+    "it. A link can be only a little over its capacity and still have years of cargo waiting, which "
+    "the monthly numbers do not show. Where In use is under 60 %, the vehicles "
+    "travel part-empty past the queue: look at the orders of the lines that travel the link, for a "
+    "stop without loading, a leg that is travelled rarely or a conditional order. Where it is full, "
+    "the link needs more capacity.":
+        "Dlouhé fronty a náklad, který zůstává, podle toho, kolik měsíců kapacity spoje na něj čeká. "
+        "Spoj může být jen lehce přes kapacitu, a přesto na něj čeká náklad na roky, což měsíční čísla "
+        "neukážou. Kde je Využito pod 60 %, jezdí vozidla kolem fronty poloprázdná: podívej se na "
+        "příkazy linek, které po spoji jezdí, jestli tam není zastávka bez nakládky, zřídka ježděný "
+        "úsek nebo podmíněný příkaz. Kde je spoj plný, potřebuje víc kapacity.",
+    "Not picked up": "Nikdo nenabral",
+    "Cargo nothing picked up for 20 days or more, with 100 or more waiting, the longest first. No "
+    "line stops there any more, or the vehicles that do arrive with no room left.":
+        "Náklad, který nikdo nenabral 20 dní a déle a čeká ho 100 a víc kusů, nejdelší první. Buď tam "
+        "už žádná linka nestaví, nebo vozidla, která staví, přijíždějí plná.",
 }

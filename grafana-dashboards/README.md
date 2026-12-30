@@ -13,7 +13,7 @@ hands cargo out manually and the same four for a game with cargo distribution.
 | [`single-company/`](single-company/) | Single company | A game with one company. Nothing mentions a company: no variable, no column, no legend entry. If the game does have several companies, their numbers are added up. |
 | [`multi-company-cz/`](multi-company-cz/) | Multi company CZ | The multi-company set in Czech. |
 | [`single-company-cz/`](single-company-cz/) | Single company CZ | The single-company set in Czech. |
-| [`multi-company-cargodist/`](multi-company-cargodist/) | Multi company cargo distribution | The multi-company set for a game that plays with [cargo distribution](#cargo-distribution): six dashboards differ and *OpenTTD Links* is added. |
+| [`multi-company-cargodist/`](multi-company-cargodist/) | Multi company cargo distribution | The multi-company set for a game that plays with [cargo distribution](#cargo-distribution): six dashboards differ and *OpenTTD Links* and *OpenTTD Advice* are added. |
 | [`single-company-cargodist/`](single-company-cargodist/) | Single company cargo distribution | The single-company set for cargo distribution. |
 | [`multi-company-cz-cargodist/`](multi-company-cz-cargodist/) | Multi company CZ cargo distribution | The multi-company set for cargo distribution in Czech. |
 | [`single-company-cz-cargodist/`](single-company-cz-cargodist/) | Single company CZ cargo distribution | The single-company set for cargo distribution in Czech. |
@@ -46,6 +46,7 @@ distribution add `-cd` to the UID and `-cargodist` to the tag (`openttd-lines-si
 | `openttd-models.json` | OpenTTD Vehicle Models | What does each vehicle model earn per vehicle, how reliable is it, and which models are past their best or no longer sold? Filter: vehicle type. | Savegame |
 | `openttd-infrastructure.json` | OpenTTD Infrastructure | How much rail, road, signals, canals, station tiles and airports have been built, how did that grow, and what does it cost a month? | Savegame |
 | `openttd-links.json` | OpenTTD Links | Which links of the cargo distribution carry more than they hold, which carry nothing, and where does cargo wait without a route? Filters: cargo, station name. Only in the sets for cargo distribution. | Savegame, a map for the map |
+| `openttd-advice.json` | OpenTTD Advice | Which lines to strengthen and by how many vehicles, which to thin out, where other vehicles would do more than further ones, where cargo queues up and what nothing picks up? Filters: vehicle type, cargo, line name. Only in the sets for cargo distribution. | Savegame |
 | `openttd-metrics.json` | OpenTTD Metrics | Long scrolling dashboard, with the industry panel for the optional GameScript. | Admin port, GameScript |
 
 Dashboards marked *Savegame* stay empty until the bridge reads the server's savegames;
@@ -56,7 +57,7 @@ so *Opportunities*, *Acceptance* and *Towns and Industries* have no company filt
 set.
 
 *Subsidies*, *Vehicle Models* and *Infrastructure* show what the bridge reports since
-version 2.10.0, and the sets for cargo distribution what it reports since 2.11.0.
+version 2.10.0, and the sets for cargo distribution what it reports since 2.11.0; *OpenTTD Advice* needs 2.12.0.
 
 ## From one dashboard to the next
 
@@ -111,6 +112,7 @@ What differs from the other sets:
 | Dashboard | With cargo distribution |
 | --- | --- |
 | OpenTTD Links | Added. The most loaded links, all links with their numbers, the links on the map coloured by their load, the stations with the most cargo without a route, and carried and planned cargo against the capacity over time. |
+| OpenTTD Advice | Added. What the network needs, as [`tools/network_report.py`](../README.md#network-report) works it out: the lines that miss capacity with the vehicles to add, the lines to thin out, the pairs of stations where one cargo is overloaded and another has idle room, the links with long queues or with cargo left behind, and the cargo nothing picks up. A link several lines travel is split by what each holds of its cargo (`openttd_line_cargo`). |
 | OpenTTD Capacity | A line is set against the cargo that waits for the links it serves, not against everything at its stops. It also shows what its links carry and what is planned for them, the emptiest links and the links of the lines listed. |
 | OpenTTD Line | What waits for the line is drawn for each of its links, and a table lists them. |
 | OpenTTD Station | Cargo to transfer, cargo without a route and what the station receives a month are added to *Cargo now*; *Where its cargo goes* lists the links that leave the station. |

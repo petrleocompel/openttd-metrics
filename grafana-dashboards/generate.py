@@ -116,6 +116,8 @@ SUBSIDY, ENGINE, INFRA = "openttd_subsidy", "openttd_engine", "openttd_infrastru
 #: the next one a vehicle stops at, and a hop of a line is such a pair of
 #: stations in its orders, so the hops of a line are the links it serves.
 CARGO_LINK, HOP = "openttd_link", "openttd_line_hop"
+#: What a line can carry of each cargo: what a link several lines travel is split by.
+LINE_CARGO = "openttd_line_cargo"
 #: The fields that hold money, per measurement.
 MONEY_FIELDS = {
     ECON: ["balance", "loan", "income", "value_last_quarter", "value_prev_quarter"],
@@ -3770,6 +3772,217 @@ def links():
     return d
 
 
+# =============================================================================
+# Advice: what the network needs, as tools/network_report.py says it
+# =============================================================================
+
+#: The load a line should end up with, where the game's overlay turns amber, and
+#: the load of its busiest link below which it has vehicles to spare.
+TARGET_LOAD, SPARE_LOAD = 0.8, 0.5
+#: Two stations need other vehicles, not more, when one cargo is loaded this
+#: much between them and another this little, with this much room.
+REFIT_OVER, REFIT_IDLE, REFIT_ROOM = 1.2, 0.4, 100
+#: A queue: this much waits for a link, and this many months of its capacity.
+BACKLOG_WAITING, BACKLOG_MONTHS = 500, 6
+#: Cargo is left behind: this much waits, more than this many months of what the
+#: link carried, while its vehicles used less than this share of their room.
+LEFT_WAITING, LEFT_MONTHS, LEFT_USE = 200, 2, 0.6
+#: Nothing picked a cargo up for this many days although this much waits.
+FORGOTTEN_DAYS, FORGOTTEN_WAITING = 20, 100
+
+
+def line_shares(chosen):
+    """Flux that defines ``links``, the links of the newest snapshot, ``shares``,
+    a row per line and cargo with its part of the links it travels, and
+    ``spare``, a row per line that could do with fewer vehicles.
+
+    A link belongs to the lines that have its two stations one after the other
+    in their orders and room for its cargo; where several do, its numbers are
+    split by how much of the cargo their vehicles hold."""
+    line = ["company_name", "vehicle_type", "line", "cargo"]
+    numbers = {"vehicles": 0, "fleet": 0, "cap": 0.0, "use": 0.0, "plan": 0.0, "wait": 0.0, "miss": 0.0,
+               "worst": 0.0}
+    larger = "if r.busy > accumulator.{0} then r.busy else accumulator.{0}"
+    return (
+        'import "math"\n' + NEWEST_TIME
+        + let("holds", newest(LINE_CARGO, ["capacity", "vehicles", "fleet"], chosen + CARGO)
+              + f"  |> keep(columns: {json.dumps(line + ['capacity', 'vehicles', 'fleet'])})\n"
+                "  |> filter(fn: (r) => r.capacity > 0)\n")
+        + let("hops", newest(HOP, ["vehicles"], chosen)
+              + '  |> keep(columns: ["company_name", "line", "origin", "destination"])\n')
+        # A link is known by its stations and cargo alone, whoever owns them.
+        + let("links", link_rows(CARGO, company=False)
+              + '  |> keep(columns: ["origin", "destination", "cargo", "capacity", "usage", "planned", "waiting",'
+                ' "travel_days", "busiest", "load", "full"])\n'
+                '  |> rename(columns: {capacity: "room", waiting: "queued", load: "busy"})\n')
+        + let("served", 'join(tables: {hop: join(tables: {hop: hops, hold: holds}, on: ["company_name", "line"]),'
+                        ' link: links}, on: ["origin", "destination", "cargo"])\n')
+        + let("sharing", 'served\n  |> group(columns: ["origin", "destination", "cargo"])\n'
+                         '  |> sum(column: "capacity")\n  |> group()\n  |> rename(columns: {capacity: "serving"})\n')
+        + let("parts", 'join(tables: {link: served, all: sharing}, on: ["origin", "destination", "cargo"])\n'
+                       "  |> map(fn: (r) => ({r with part: float(v: r.capacity) / float(v: r.serving)}))\n"
+                       "  |> map(fn: (r) => ({r with\n"
+                       "      cap: float(v: r.room) * r.part,\n"
+                       "      use: float(v: r.usage) * r.part,\n"
+                       "      plan: float(v: r.planned) * r.part,\n"
+                       "      wait: float(v: r.queued) * r.part,\n"
+                       "      miss: if r.busiest > r.room then float(v: r.busiest - r.room) * r.part else 0.0,\n"
+                       "  }))\n")
+        + let("shares", "parts\n" + folded(
+            line, numbers, {"vehicles": "r.vehicles", "fleet": "r.fleet",
+                            **summed("cap", "use", "plan", "wait", "miss"), "worst": larger.format("worst")})
+              + "  |> map(fn: (r) => ({r with busiest: if r.plan > r.use then r.plan else r.use}))\n"
+                "  |> map(fn: (r) => ({r with load: if r.cap > 0.0 then r.busiest / r.cap else 0.0}))\n"
+                "  |> map(fn: (r) => ({r with\n"
+                f"      more: int(v: math.ceil(x: float(v: r.vehicles) * r.load / {TARGET_LOAD})) - r.vehicles,\n"
+                f"      cargo: {cargo_of()},\n"
+                "  }))\n"
+                "  |> map(fn: (r) => ({r with more: if r.more > 0 then r.more else 0}))\n")
+        + let("spare", "parts\n" + folded(
+            line[:3], {"fleet": 0, "cap": 0.0, "use": 0.0, "plan": 0.0, "wait": 0.0, "peak": 0.0},
+            {"fleet": "r.fleet", **summed("cap", "use", "plan", "wait"), "peak": larger.format("peak")})
+              + f"  |> filter(fn: (r) => r.fleet > 1 and r.peak < {SPARE_LOAD})\n"
+                f"  |> map(fn: (r) => ({{r with keep: int(v: math.ceil(x: float(v: r.fleet) * r.peak / {TARGET_LOAD}))}}))\n"
+                "  |> map(fn: (r) => ({r with keep: if r.keep < 1 then 1 else r.keep}))\n"
+                "  |> map(fn: (r) => ({r with free: r.fleet - r.keep}))\n"
+                "  |> filter(fn: (r) => r.free > 0)\n"))
+
+
+def advice():
+    d = Dashboard(
+        "openttd-advice", "OpenTTD Advice",
+        "What the network needs, for a game with cargo distribution: which lines to strengthen, where "
+        "other vehicles would do more than further ones, which lines to thin out and what to look at in "
+        "the game. Everything is worked out from the game's own link graph, a month of traffic: a link "
+        "is one cargo from a station to the next one its vehicles stop at, and it belongs to the lines "
+        "that travel it and have room for its cargo. The estimates are linear: add vehicles in steps and "
+        "look again a month or two of game time later. Needs the savegame reader (OTTD_SAVE_DIR) of "
+        "bridge 2.12 or newer.", ["type", "cargo", "line"])
+    chosen = TYPE + ' and r.line =~ /(?i)${line:regex}/'
+    shares = line_shares(chosen)
+    short = f"shares\n  |> filter(fn: (r) => r.miss >= 1.0)\n"
+    over = f"links\n  |> filter(fn: (r) => r.busy >= {REFIT_OVER})\n"
+    idle = f"links\n  |> filter(fn: (r) => r.room >= {REFIT_ROOM} and r.busy < {REFIT_IDLE})\n"
+    one = ('  |> group(columns: ["origin", "destination"])\n  |> sort(columns: ["{0}"], desc: true)\n'
+           "  |> limit(n: 1)\n  |> group()\n")
+    refit = shares + (
+        'percent = (v) => " " + string(v: int(v: v * 100.0)) + " %"\n\n'
+        + let("over", over + "  |> map(fn: (r) => ({r with excess: r.busiest - r.room}))\n" + one.format("excess")
+            + "  |> map(fn: (r) => ({origin: r.origin, destination: r.destination, excess: r.excess,"
+              f" over: {cargo_of()} + percent(v: r.busy)}}))\n")
+        + let("idle", idle + "  |> map(fn: (r) => ({r with unused: r.room - r.busiest}))\n" + one.format("unused")
+              + "  |> map(fn: (r) => ({origin: r.origin, destination: r.destination, unused: r.unused,"
+                f" idle: {cargo_of()} + percent(v: r.busy)}}))\n")
+        + 'join(tables: {over: over, idle: idle}, on: ["origin", "destination"])\n')
+    long = f"r.queued >= {BACKLOG_WAITING} and r.queued >= {BACKLOG_MONTHS} * r.room"
+    behind = f"r.queued >= {LEFT_WAITING} and r.queued > {LEFT_MONTHS} * r.usage and r.full < {LEFT_USE}"
+    backlog = shares + f"links\n  |> filter(fn: (r) => {long})\n"
+    left = shares + f"links\n  |> filter(fn: (r) => {behind})\n"
+    queues = shares + f"links\n  |> filter(fn: (r) => {long} or {behind})\n"
+    count = '  |> count(column: "{}")\n'
+    alarm = [{"color": OK, "value": None}, {"color": AMBER, "value": 1}]
+
+    d.stat("Missing per month", 0, shares + short + '  |> sum(column: "miss")\n',
+           "What the game plans to send over the links of the selected lines beyond what their vehicles "
+           "can carry, in a month, all cargoes together.", unit="short", decimals=0, no_value="0",
+           thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
+    d.stat("To strengthen", 3, shares + short + count.format("miss"),
+           "Lines with links that have more to carry than fits, counted once for every cargo they carry.",
+           no_value="0", thresholds=alarm)
+    d.stat("To thin out", 6, shares + "spare\n" + count.format("fleet"),
+           f"Lines with several vehicles whose busiest link is loaded under {SPARE_LOAD * 100:.0f} %.",
+           no_value="0", thresholds=[{"color": "text", "value": None}, {"color": BLUE, "value": 1}])
+    d.stat("Other vehicles", 9, refit + count.format("excess"),
+           "Pairs of stations between which one cargo has more to carry than fits while the vehicles "
+           "have plenty of room for another.", no_value="0", thresholds=alarm)
+    d.stat("Overloaded links", 12,
+           shares + f"links\n  |> filter(fn: (r) => r.busy > {OVERLOADED})\n" + count.format("room"),
+           "Links that carried, or are planned to carry, more than their vehicles can hold.",
+           no_value="0", thresholds=[{"color": OK, "value": None}, {"color": RED, "value": 1}])
+    d.stat("Long queues", 15, backlog + count.format("room"),
+           f"Links with {BACKLOG_WAITING} or more waiting for them, {BACKLOG_MONTHS} months of their "
+           "capacity or more.", no_value="0", thresholds=alarm)
+    d.stat("Cargo left behind", 18, left + count.format("room"),
+           f"Links with {LEFT_WAITING} or more waiting for them, more than {LEFT_MONTHS} months of what "
+           f"they carried, although their vehicles used under {LEFT_USE * 100:.0f} % of their room.",
+           no_value="0", thresholds=alarm)
+    d.snapshot_age()
+
+    whole = [{"id": "decimals", "value": 0}]
+    d.table(
+        "Strengthen", 0, 3, 15, 10,
+        shares + short + '  |> sort(columns: ["miss"], desc: true)\n',
+        "Lines by the capacity they miss in a month, one row for every cargo: the mail vans of a train "
+        "are judged apart from its coaches. Capacity, Planned and Waiting are the line's part of the "
+        "links it travels. Load is the larger of planned and carried as a share of the capacity over "
+        f"all its links, Worst the same on its worst link. More veh. is how many vehicles like those "
+        f"that carry the cargo would bring the load down to {TARGET_LOAD * 100:.0f} %: several times the "
+        "fleet means the line has outgrown its vehicles and needs longer trains or another kind of "
+        "transport. Two rows of one line are not added up; take the larger.",
+        [("line", "Line", None, link("openttd-line", "oneline")),
+         ("cargo", "Cargo", None, width(95)), ("vehicles", "Veh.", "none", width(65)),
+         ("cap", "Capacity", "none", width(95) + whole), ("plan", "Planned", "none", width(95) + whole),
+         ("miss", "Missing", "none", width(95) + whole), ("wait", "Waiting", "none", width(90) + whole),
+         ("load", "Load", "percentunit", width(105) + whole + color_text(LOAD_STEPS)),
+         ("worst", "Worst", "percentunit", width(100) + whole + color_text(LOAD_STEPS)),
+         ("more", "More veh.", "none", width(110)),
+         ("company_name", "Company", None, width(115))])
+    d.table(
+        "Thin out", 15, 3, 9, 10,
+        shares + 'spare\n  |> sort(columns: ["peak"])\n  |> sort(columns: ["free"], desc: true)\n',
+        f"Lines with several vehicles whose busiest link, of any cargo, is loaded under "
+        f"{SPARE_LOAD * 100:.0f} %, those with the most vehicles to spare first. Keep is how many vehicles "
+        f"still leave that link at {TARGET_LOAD * 100:.0f} %. Look at the line before taking vehicles "
+        "away: one that is full one way and empty the other is not listed, but one whose links are new "
+        "may be.",
+        [("line", "Line", None, link("openttd-line", "oneline")),
+         ("fleet", "Veh.", "none", width(65)), ("keep", "Keep", "none", width(75)),
+         ("peak", "Busiest", "percentunit", width(90) + whole)]
+        # With a column for the company there is no room for this one.
+        + [("cap", "Capacity", "none", width(90) + whole)] * SINGLE
+        + [("use", "Carried", "none", width(115) + whole), ("company_name", "Company", None, width(115))])
+
+    ends = [("origin", "From", None, link("openttd-station", "onestation")),
+            ("destination", "To", None, link("openttd-station", "onestation"))]
+    d.table(
+        "Queues", 0, 13, 9, 9,
+        queues + in_language()
+        + "  |> map(fn: (r) => ({r with months: float(v: r.queued) / float(v: if r.room > 0 then r.room else 1)}))\n"
+          '  |> sort(columns: ["months"], desc: true)\n',
+        "The long queues and the cargo left behind, by how many months of the link's capacity wait for "
+        "it. A link can be only a little over its capacity and still have years of cargo waiting, which "
+        f"the monthly numbers do not show. Where In use is under {LEFT_USE * 100:.0f} %, the vehicles "
+        "travel part-empty past the queue: look at the orders of the lines that travel the link, for a "
+        "stop without loading, a leg that is travelled rarely or a conditional order. Where it is full, "
+        "the link needs more capacity.",
+        ends + [("cargo", "Cargo", None, width(95)),
+                ("full", "In use", "percentunit", width(85) + whole + color_text(
+                    [{"color": AMBER, "value": None}, {"color": "text", "value": LEFT_USE}])),
+                ("queued", "Waiting", "none", width(90)), ("months", "Months", "none", width(90) + whole)])
+    d.table(
+        "Other vehicles instead of more", 9, 13, 8, 9,
+        refit + '  |> sort(columns: ["excess"], desc: true)\n',
+        f"Two stations between which one cargo is loaded to {REFIT_OVER * 100:.0f} % or more while "
+        f"another, with room for {REFIT_ROOM} or more, stays under {REFIT_IDLE * 100:.0f} %. The room is "
+        "there, for the wrong cargo: swapping wagons or vehicles helps before adding any. Each cargo is "
+        "shown with its load: the larger of planned and carried as a share of the capacity.",
+        ends + [("over", "Overloaded cargo", None, None), ("idle", "Idle cargo", None, None)])
+    d.table(
+        "Not picked up", 17, 13, 7, 9,
+        pivoted(STATION_CARGO, ["days_since_pickup", "waiting", "rating"], ["company_name", "station", "cargo"],
+                CARGO)
+        + f"  |> filter(fn: (r) => r.days_since_pickup >= {FORGOTTEN_DAYS} and r.waiting >= {FORGOTTEN_WAITING})\n"
+          '  |> sort(columns: ["days_since_pickup"], desc: true)\n',
+        f"Cargo nothing picked up for {FORGOTTEN_DAYS} days or more, with {FORGOTTEN_WAITING} or more "
+        "waiting, the longest first. No line stops there any more, or the vehicles that do arrive with "
+        "no room left.",
+        [("station", "Station", None, link("openttd-station", "onestation")),
+         ("cargo", "Cargo", None, width(95)), ("days_since_pickup", "Days", "none", width(75)),
+         ("waiting", "Waiting", "none", width(90)),
+         ("rating", "Rating", "percent", width(115) + color_text(RATING_STEPS))])
+    return d
+
+
 DASHBOARDS = (overview, world_map, lines, stations, finances, fleet, opportunities, cargo, acceptance,
               company, server, capacity, line_detail, station_detail, changes, growth,
               subsidies, models, infrastructure)
@@ -3781,7 +3994,7 @@ def build_all(out: Path, single: bool, lang: str = "en", cargodist: bool = False
     SINGLE, LANG, CARGODIST = single, lang, cargodist
     out.mkdir(parents=True, exist_ok=True)
     written = []
-    for make in DASHBOARDS + (links,) * cargodist:
+    for make in DASHBOARDS + (links, advice) * cargodist:
         dashboard = make()
         height = max(p["gridPos"]["y"] + p["gridPos"]["h"] for p in dashboard.panels)
         assert height == 22, f"{dashboard.name}: {height} grid units, expected 22"

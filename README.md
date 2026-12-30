@@ -81,7 +81,7 @@ company selector, column and legend removed), and both of them in Czech
 
 Each of the four also exists for a game that plays with cargo distribution, in the
 directories that end in `-cargodist`: those set lines and stations against the links of
-the game's link graph and add **OpenTTD Links**. See
+the game's link graph and add **OpenTTD Links** and **OpenTTD Advice**. See
 [Cargo distribution](grafana-dashboards/README.md#cargo-distribution).
 
 Money is shown in Czech koruna, converted at the game's own rate. Another currency is one
@@ -655,9 +655,11 @@ station with the lines that stop there. `--cargo NAME` keeps to one cargo, `--co
 to one company, and `--top N` sets the rows per section. The estimates are linear and describe one month
 of the link graph: add vehicles in steps and run it again on a later autosave.
 
-For an agent, [`.claude/skills/network-advice`](.claude/skills/network-advice/SKILL.md)
-is a Claude Code skill that runs the report and turns it into advice: what to strengthen,
-what to adjust and what to cut back.
+The *OpenTTD Advice* dashboard of the sets for cargo distribution shows the same numbers
+for the newest savegame. For an agent,
+[`.claude/skills/network-advice`](.claude/skills/network-advice/SKILL.md) is a Claude
+Code skill that runs the report and turns it into advice: what to strengthen, what to
+adjust and what to cut back.
 
 ## Troubleshooting
 
