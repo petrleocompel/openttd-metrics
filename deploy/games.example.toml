@@ -1,0 +1,22 @@
+# Several games for one bridge. Mount this file into the bridge and name it in
+# OTTD_CONFIG, for example OTTD_CONFIG=/config/games.toml.
+#
+# A name in [games.<name>] is the game's tag: what the Game selector of the
+# dashboards lists. Every setting can also come from the environment, as
+# OTTD_<SETTING> for all games and as OTTD_<NAME>_<SETTING> for one, which is
+# where the passwords are best kept: OTTD_MAIN_PASSWORD, OTTD_CREATIVE_PASSWORD.
+
+# What the games share
+[defaults]
+host = "openttd.example.com"
+language = "en"          # en or cs
+map_dir = "/map"         # every game draws into a directory of its name below it
+
+[games.main]
+port = 3977              # the admin port, not the game port
+save_dir = "/openttd/main/save"
+newgrf_dir = "/openttd/main/newgrf"
+
+[games.creative]
+port = 3978
+save_dir = "/openttd/creative/save"

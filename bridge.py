@@ -48,6 +48,20 @@ Configuration (environment variables):
 
     GAME_TAG           Tag added to every metric to      (default: default)
                        identify the server instance
+
+Several games (one bridge for several servers):
+    OTTD_GAMES         Names of the games, separated by  (default: unset)
+                       commas. A name is the game's tag;
+                       GAME_TAG is not used then. Any
+                       OTTD_* setting above can be given
+                       for one game as OTTD_<NAME>_...,
+                       for example OTTD_MAIN_PORT; the
+                       plain variable is what the games
+                       share
+    OTTD_CONFIG        A TOML file with the same         (default: unset)
+                       settings: [defaults] and one
+                       [games.<name>] for each game. See
+                       "Several games" in the README
     LOG_LEVEL          Logging level                     (default: INFO)
     RECONNECT_DELAY    Seconds between reconnect tries   (default: 10)
 """
@@ -58,6 +72,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import select
 import signal
 import socket
@@ -68,19 +83,31 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Optional
+from typing import Mapping, Optional
 
-__version__ = "2.12.0"
+__version__ = "2.13.0"
 
 
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
 
+class _GameName(logging.Filter):
+    """Puts the name of the game in front of what its threads log. Only the
+    threads of a bridge that serves several games carry one (see :func:`start`)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        game = getattr(threading.current_thread(), "game", "")
+        record.game = f"[{game}] " if game else ""
+        return True
+
+
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
-    format="%(asctime)s %(levelname)-8s %(message)s",
+    format="%(asctime)s %(levelname)-8s %(game)s%(message)s",
 )
+for _handler in logging.getLogger().handlers:
+    _handler.addFilter(_GameName())
 log = logging.getLogger("metrics-bridge")
 
 
@@ -642,6 +669,8 @@ def msg_to_lines(msg: dict, game_tag: str, ts: int) -> list[str]:
 
 @dataclass
 class BridgeConfig:
+    """What the bridge needs to know about one game."""
+
     host: str = "localhost"
     port: int = 3977
     password: str = ""
@@ -657,38 +686,180 @@ class BridgeConfig:
     map_dir: str = ""
     save_poll_interval: float = 15
 
-    @classmethod
-    def from_env(cls) -> "BridgeConfig":
-        auth = os.getenv("OTTD_AUTH", "secure").lower()
+
+#: What every game can have of its own. The name is the key in the file of
+#: ``OTTD_CONFIG``; in the environment it is in upper case, after ``OTTD_``
+#: for all games and after ``OTTD_<GAME>_`` for one.
+GAME_SETTINGS = ("host", "port", "password", "auth", "secret_key", "app_name",
+                 "save_dir", "newgrf_dir", "language", "map_dir")
+
+
+def game_env_key(game: str) -> str:
+    """How a game is spelled in the name of an environment variable:
+    ``Main server`` reads ``OTTD_MAIN_SERVER_PORT``."""
+    return re.sub(r"[^A-Z0-9]+", "_", game.upper()).strip("_")
+
+
+def _read_games_file(path: str) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """The file of ``OTTD_CONFIG``: what the games share and what each has of its own."""
+    try:
+        import tomllib
+    except ImportError:  # pragma: no cover - Python 3.10
+        raise SystemExit("OTTD_CONFIG needs Python 3.11 or newer")
+    try:
+        with open(path, "rb") as handle:
+            data = tomllib.load(handle)
+    except OSError as exc:
+        raise SystemExit(f"Cannot read OTTD_CONFIG {path}: {exc}")
+    except tomllib.TOMLDecodeError as exc:
+        raise SystemExit(f"OTTD_CONFIG {path} is not valid TOML: {exc}")
+
+    def settings(table, where: str) -> dict[str, str]:
+        if not isinstance(table, dict):
+            raise SystemExit(f"{where} in {path} must be a table of settings")
+        out = {}
+        for name, value in table.items():
+            if name not in GAME_SETTINGS:
+                raise SystemExit(
+                    f"{where} in {path} has an unknown setting '{name}'; "
+                    f"known are: {', '.join(GAME_SETTINGS)}")
+            if isinstance(value, bool) or not isinstance(value, (str, int)):
+                raise SystemExit(f"{name} of {where} in {path} must be text or a number")
+            out[name] = str(value)
+        return out
+
+    unknown = sorted(set(data) - {"defaults", "games"})
+    if unknown:
+        raise SystemExit(
+            f"{path} has an unknown section '{unknown[0]}'; "
+            "known are [defaults] and [games.<name>]")
+    games = data.get("games", {})
+    if not isinstance(games, dict):
+        raise SystemExit(f"games in {path} must be one [games.<name>] table for each game")
+    return (settings(data.get("defaults", {}), "[defaults]"),
+            {name: settings(table, f"[games.{name}]") for name, table in games.items()})
+
+
+def load_games(env: Mapping[str, str] = os.environ) -> list[BridgeConfig]:
+    """The games to serve, from the environment and the file of ``OTTD_CONFIG``.
+
+    Without ``OTTD_GAMES`` and ``OTTD_CONFIG`` that is one game, named by
+    ``GAME_TAG`` and set up by the plain ``OTTD_*`` variables. With them every
+    game has a name, which is its tag, and a setting is looked for in this
+    order: ``OTTD_<GAME>_<SETTING>``, the game's table in the file,
+    ``OTTD_<SETTING>``, ``[defaults]`` in the file. So what a game has of its
+    own wins over what the games share, and the environment wins over the
+    file. A setting a game has of its own counts even when it is empty: that
+    is how one game goes without the save directory the others share.
+    """
+    path = env.get("OTTD_CONFIG", "").strip()
+    shared, tables = _read_games_file(path) if path else ({}, {})
+    listed = [name.strip() for name in env.get("OTTD_GAMES", "").split(",") if name.strip()]
+    names = list(tables) + [name for name in dict.fromkeys(listed) if name not in tables]
+    named = bool(names)
+    if not names:
+        if path:
+            raise SystemExit(f"OTTD_CONFIG {path} names no game: add a [games.<name>] table")
+        names = [env.get("GAME_TAG", "default")]
+    elif env.get("GAME_TAG"):
+        log.warning("GAME_TAG is not used when the games are named by OTTD_GAMES or OTTD_CONFIG")
+
+    keys: dict[str, str] = {}
+    for name in names if named else ():
+        key = game_env_key(name)
+        if not key:
+            raise SystemExit(f"Game '{name}' needs a letter or a digit in its name")
+        if key in keys:
+            raise SystemExit(
+                f"Games '{keys[key]}' and '{name}' would share their variables "
+                f"(OTTD_{key}_...): rename one")
+        keys[key] = name
+    keys = {name: key for key, name in keys.items()}
+
+    def interval(variable: str, default: str) -> float:
+        try:
+            return float(env.get(variable, default))
+        except ValueError:
+            raise SystemExit(f"{variable} must be a number")
+
+    games = []
+    for name in names:
+        def setting(setting: str, default: str = "") -> tuple[str, str]:
+            """A setting of this game and where it came from, for error messages."""
+            plain = f"OTTD_{setting.upper()}"
+            if named:
+                own = f"OTTD_{keys[name]}_{setting.upper()}"
+                if own in env:
+                    return env[own], own
+                if setting in tables.get(name, {}):
+                    return tables[name][setting], f"{setting} of [games.{name}] in {path}"
+            if plain in env:
+                return env[plain], plain
+            if setting in shared:
+                return shared[setting], f"{setting} of [defaults] in {path}"
+            return default, plain
+
+        auth, source = setting("auth", "secure")
+        auth = auth.strip().lower()
         if auth not in ("secure", "insecure", "auto"):
-            raise SystemExit("OTTD_AUTH must be 'secure', 'insecure' or 'auto'")
+            raise SystemExit(f"{source} must be 'secure', 'insecure' or 'auto'")
 
         secret_key = None
-        secret_hex = os.getenv("OTTD_SECRET_KEY", "").strip()
-        if secret_hex:
+        secret_hex, source = setting("secret_key")
+        if secret_hex.strip():
             try:
-                secret_key = bytes.fromhex(secret_hex)
+                secret_key = bytes.fromhex(secret_hex.strip())
             except ValueError:
                 secret_key = b""
             if len(secret_key) != KEY_SIZE:
-                raise SystemExit("OTTD_SECRET_KEY must be 64 hexadecimal characters")
+                raise SystemExit(f"{source} must be 64 hexadecimal characters")
 
-        return cls(
-            host=os.getenv("OTTD_HOST", "localhost"),
-            port=int(os.getenv("OTTD_PORT", "3977")),
-            password=os.getenv("OTTD_PASSWORD", ""),
+        port, source = setting("port", "3977")
+        try:
+            port = int(port)
+        except ValueError:
+            raise SystemExit(f"{source} must be a number")
+
+        games.append(BridgeConfig(
+            host=setting("host", "localhost")[0].strip(),
+            port=port,
+            password=setting("password")[0],
             auth=auth,
             secret_key=secret_key,
-            app_name=os.getenv("OTTD_APP_NAME", "Metrics Bridge"),
-            game_tag=os.getenv("GAME_TAG", "default"),
-            reconnect_delay=float(os.getenv("RECONNECT_DELAY", "10")),
-            metrics_interval=float(os.getenv("METRICS_INTERVAL", "15")),
-            save_dir=os.getenv("OTTD_SAVE_DIR", "").strip(),
-            newgrf_dir=os.getenv("OTTD_NEWGRF_DIR", "").strip(),
-            language=os.getenv("OTTD_LANGUAGE", "").strip().lower() or "en",
-            map_dir=os.getenv("OTTD_MAP_DIR", "").strip(),
-            save_poll_interval=max(float(os.getenv("SAVE_POLL_INTERVAL", "15")), 1),
-        )
+            app_name=setting("app_name", "Metrics Bridge")[0],
+            game_tag=name,
+            reconnect_delay=interval("RECONNECT_DELAY", "10"),
+            metrics_interval=interval("METRICS_INTERVAL", "15"),
+            save_dir=setting("save_dir")[0].strip(),
+            newgrf_dir=setting("newgrf_dir")[0].strip(),
+            language=setting("language")[0].strip().lower() or "en",
+            map_dir=setting("map_dir")[0].strip(),
+            save_poll_interval=max(interval("SAVE_POLL_INTERVAL", "15"), 1),
+        ))
+
+    # Two games that read the same server or the same saves would write one
+    # game's numbers under two names.
+    servers: dict[tuple[str, int], str] = {}
+    saves: dict[str, str] = {}
+    for game in games:
+        server = (game.host.lower(), game.port)
+        if server in servers:
+            raise SystemExit(
+                f"Games '{servers[server]}' and '{game.game_tag}' both use the admin port "
+                f"{game.host}:{game.port}: give each its own OTTD_<GAME>_HOST or OTTD_<GAME>_PORT")
+        servers[server] = game.game_tag
+        if game.save_dir:
+            directory = os.path.normpath(game.save_dir)
+            if directory in saves:
+                raise SystemExit(
+                    f"Games '{saves[directory]}' and '{game.game_tag}' both read their saves "
+                    f"from {game.save_dir}: give each its own OTTD_<GAME>_SAVE_DIR")
+            saves[directory] = game.game_tag
+    return games
+
+
+class Stopped(Exception):
+    """The bridge is shutting down."""
 
 
 class AdminClient:
@@ -697,10 +868,13 @@ class AdminClient:
     _IO_TIMEOUT = 10          # seconds for connecting and for the handshake
     _IDLE_TIMEOUT_MIN = 60    # seconds without any packet before we reconnect
     _BATCH_WINDOW = 0.25      # seconds to wait for more packets before writing
+    _STOP_CHECK = 0.5         # seconds between looks at the stop event while waiting
 
-    def __init__(self, cfg: BridgeConfig, writer: InfluxWriter) -> None:
+    def __init__(self, cfg: BridgeConfig, writer: InfluxWriter,
+                 stop: Optional[threading.Event] = None) -> None:
         self._cfg = cfg
         self._writer = writer
+        self._stop = stop or threading.Event()
         self._sock: Optional[socket.socket] = None
         self._rbuf = bytearray()
         self._send_stream: Optional[AeadStream] = None
@@ -720,18 +894,25 @@ class AdminClient:
         return dict(self._companies)
 
     def run_forever(self) -> None:
-        while True:
+        """Stay connected until the stop event is set, reconnecting when the
+        connection breaks."""
+        while not self._stop.is_set():
             try:
                 self._connect()
                 self._loop()
+            except Stopped:
+                pass
             except (AdminError, OSError) as exc:
                 log.warning("Connection lost: %s", exc)
             except Exception as exc:
                 log.error("Unexpected error: %s", exc, exc_info=True)
             finally:
+                self._flush()   # what arrived before the connection ended still counts
                 self.close()
+            if self._stop.is_set():
+                break
             log.info("Reconnecting in %g s …", self._cfg.reconnect_delay)
-            time.sleep(self._cfg.reconnect_delay)
+            self._stop.wait(self._cfg.reconnect_delay)
 
     def close(self) -> None:
         if self._sock:
@@ -1034,17 +1215,22 @@ class AdminClient:
         self._sock.sendall(struct.pack("<H", len(body) + 2) + body)
 
     def _recv(self, timeout: float) -> Optional[tuple[int, PacketReader]]:
-        """Read one complete packet; returns None if none arrived within the timeout."""
+        """Read one complete packet; returns None if none arrived within the timeout.
+        Raises :class:`Stopped` once the bridge is shutting down."""
         assert self._sock is not None
         deadline = time.monotonic() + max(0.0, timeout)
         while True:
             packet = self._parse_packet()
             if packet is not None:
                 return packet
-            remaining = deadline - time.monotonic()
-            readable, _, _ = select.select([self._sock], [], [], max(0.0, remaining))
+            if self._stop.is_set():
+                raise Stopped()
+            remaining = max(0.0, deadline - time.monotonic())
+            readable, _, _ = select.select([self._sock], [], [], min(remaining, self._STOP_CHECK))
             if not readable:
-                return None
+                if time.monotonic() >= deadline:
+                    return None
+                continue
             chunk = self._sock.recv(65536)
             if not chunk:
                 raise AdminError("connection closed by server")
@@ -1070,16 +1256,47 @@ class AdminClient:
 # Entry point
 # ---------------------------------------------------------------------------
 
+def start(games: list[BridgeConfig], writer: InfluxWriter,
+          stop: threading.Event) -> list[threading.Thread]:
+    """Start what serves each game: a thread on its admin port and, where the
+    game has a save directory, one that reads its savegames. They run until
+    ``stop`` is set; a game that is down or refuses the login keeps trying on
+    its own and does not hold up the others."""
+    threads: list[threading.Thread] = []
+    for cfg in games:
+        client = AdminClient(cfg, writer, stop)
+        mine = [threading.Thread(target=client.run_forever, name=f"admin-{cfg.game_tag}", daemon=True)]
+        if cfg.save_dir:
+            from savegame import SaveWatcher
+
+            mine.append(SaveWatcher(
+                cfg.save_dir,
+                writer.write,
+                cfg.game_tag,
+                newgrf_dir=cfg.newgrf_dir or None,
+                language=cfg.language,
+                map_dir=cfg.map_dir or None,
+                company_names=client.company_names,
+                timestamp=writer.timestamp,
+                poll_interval=cfg.save_poll_interval,
+                stop_event=stop,
+            ))
+        if len(games) > 1:
+            for thread in mine:
+                thread.game = cfg.game_tag   # what _GameName puts in front of its log lines
+        threads += mine
+    for thread in threads:
+        thread.start()
+    return threads
+
+
 def _handle_signal(signum, _frame) -> None:
     raise SystemExit(0)
 
 
 def main() -> None:
-    bridge_cfg = BridgeConfig.from_env()
+    games = load_games()
     influx_cfg = InfluxConfig.from_env()
-
-    if not bridge_cfg.password and not bridge_cfg.secret_key:
-        log.warning("OTTD_PASSWORD is not set; the admin port needs admin_password to be configured.")
 
     log.info(
         "OpenTTD Metrics Bridge %s — InfluxDB %s → %s (bucket/db: %s)",
@@ -1088,35 +1305,28 @@ def main() -> None:
         influx_cfg.url,
         influx_cfg.bucket,
     )
+    for cfg in games:
+        if len(games) > 1:
+            log.info("Game '%s': admin port %s:%s, savegames %s",
+                     cfg.game_tag, cfg.host, cfg.port, cfg.save_dir or "not read")
+        if not cfg.password and not cfg.secret_key:
+            log.warning("Game '%s' has no password: the admin port needs admin_password "
+                        "to be configured and given as OTTD_PASSWORD.", cfg.game_tag)
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    writer = InfluxWriter(influx_cfg)
-    client = AdminClient(bridge_cfg, writer)
-
     stop = threading.Event()
-    if bridge_cfg.save_dir:
-        from savegame import SaveWatcher
-
-        SaveWatcher(
-            bridge_cfg.save_dir,
-            writer.write,
-            bridge_cfg.game_tag,
-            newgrf_dir=bridge_cfg.newgrf_dir or None,
-            language=bridge_cfg.language,
-            map_dir=bridge_cfg.map_dir or None,
-            company_names=client.company_names,
-            timestamp=writer.timestamp,
-            poll_interval=bridge_cfg.save_poll_interval,
-            stop_event=stop,
-        ).start()
-
+    threads = start(games, InfluxWriter(influx_cfg), stop)
     try:
-        client.run_forever()
+        while not stop.wait(3600):
+            pass
     finally:
+        # Every admin connection says goodbye to its server before the process ends.
         stop.set()
-        client.close()
+        deadline = time.monotonic() + 5
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
         log.info("Stopped")
 
 

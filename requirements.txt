@@ -1,4 +1,4 @@
 # Needed for the encrypted admin login of OpenTTD 14 and newer (X25519,
 # ChaCha20, Poly1305). Everything else uses the Python standard library.
-# Python >= 3.10 required.
+# Python >= 3.10 required; a file of games (OTTD_CONFIG) needs 3.11.
 cryptography>=42

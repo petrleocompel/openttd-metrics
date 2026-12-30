@@ -7,6 +7,7 @@ import os
 import struct
 import sys
 import tarfile
+import threading
 import time
 from pathlib import Path
 
@@ -1842,3 +1843,48 @@ def test_a_map_that_cannot_be_drawn_does_not_hold_up_the_metrics(tmp_path):
                                             ("a/b\\c", "a_b_c"), ("..", "_"), ("", "_")])
 def test_map_directory(tag, directory):
     assert sg.map_directory(tag) == directory
+
+
+def test_each_game_of_a_bridge_reads_its_own_saves_and_draws_its_own_map(tmp_path):
+    import bridge
+
+    class Writer:
+        def __init__(self):
+            self.lines = []
+
+        def timestamp(self, unix_seconds=None):
+            return 42
+
+        def write(self, lines):
+            self.lines += lines
+            return True
+
+    games = []
+    for name, save in (("one", placed_save()), ("two", sample_save())):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "autosave0.sav").write_bytes(save)
+        age(directory / "autosave0.sav", 60)
+        games.append(bridge.BridgeConfig(
+            host="127.0.0.1", port=1, game_tag=name, reconnect_delay=60,   # nobody answers there
+            save_dir=str(directory), map_dir=str(tmp_path / "map"),
+        ))
+    writer, stop = Writer(), threading.Event()
+    threads = bridge.start(games, writer, stop)
+    try:
+        deadline = time.monotonic() + 5
+        while sum(line.startswith("openttd_savegame,") for line in writer.lines) < 2:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=3)
+    assert [(thread.name, thread.game) for thread in threads] == [
+        ("admin-one", "one"), ("save-watcher", "one"), ("admin-two", "two"), ("save-watcher", "two")]
+    by_game = {name: {line.split(",")[0] for line in writer.lines if f",game={name}" in line}
+               for name in ("one", "two")}
+    assert "openttd_savegame" in by_game["one"] and "openttd_savegame" in by_game["two"]
+    assert len(writer.lines) == sum(f",game={name}" in line for line in writer.lines for name in by_game)
+    # Only the first save has a map; it is drawn below the game's own name.
+    assert sorted(p.name for p in (tmp_path / "map").iterdir()) == ["one"]

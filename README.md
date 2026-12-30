@@ -129,7 +129,8 @@ the server's `private.cfg`.
 
 ## Configuration
 
-All settings are environment variables.
+All settings are environment variables. One bridge can also serve
+[several games](#several-games), each with settings of its own.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -146,6 +147,8 @@ All settings are environment variables.
 | `OTTD_MAP_DIR` | | Directory to draw the game map into, for the *OpenTTD Map* dashboard. Grafana must serve it; see [Map](#map). |
 | `SAVE_POLL_INTERVAL` | `15` | Seconds between checks for a new savegame. |
 | `GAME_TAG` | `default` | Value of the `game` tag on every point. Use one per server. |
+| `OTTD_GAMES` | | Names of the games of a bridge that serves [several](#several-games), separated by commas. |
+| `OTTD_CONFIG` | | A TOML file with the games and their settings; see [Several games](#several-games). |
 | `RECONNECT_DELAY` | `10` | Seconds to wait before reconnecting. |
 | `INFLUX_URL` | `http://localhost:8086` | InfluxDB base URL. |
 | `INFLUX_VERSION` | `v2` | `v2` or `v1`. |
@@ -157,6 +160,82 @@ All settings are environment variables.
 
 `auto` sends the password in plain text whenever the encrypted login fails, so prefer
 `secure` unless the server really is older than OpenTTD 14.
+
+## Several games
+
+One bridge can serve several OpenTTD servers. Name the games in `OTTD_GAMES`: a name is
+the `game` tag of everything that game reports, and so what the *Game* selector of the
+dashboards lists. `GAME_TAG` is not used then.
+
+```yaml
+environment:
+  OTTD_GAMES: main,creative
+  # What the games share
+  OTTD_HOST: openttd.example.com
+  OTTD_LANGUAGE: cs
+  OTTD_MAP_DIR: /map
+  # What each has of its own
+  OTTD_MAIN_PORT: "3977"
+  OTTD_MAIN_PASSWORD: ${MAIN_PASSWORD}
+  OTTD_MAIN_SAVE_DIR: /openttd/main/save
+  OTTD_CREATIVE_PORT: "3978"
+  OTTD_CREATIVE_PASSWORD: ${CREATIVE_PASSWORD}
+  OTTD_CREATIVE_SAVE_DIR: /openttd/creative/save
+```
+
+Every `OTTD_*` setting of the table above, from `OTTD_HOST` to `OTTD_MAP_DIR`, can be
+given for one game as `OTTD_<GAME>_...`. The name of the game is written in upper case
+there, with `_` for anything that is not a letter or a digit: the game `Main server`
+reads `OTTD_MAIN_SERVER_PORT`. The plain variable is what the games share. The
+intervals, `RECONNECT_DELAY`, `LOG_LEVEL` and the `INFLUX_*` settings are the same for
+all games.
+
+The same can be written to a TOML file, named by `OTTD_CONFIG`:
+
+```toml
+# What the games share
+[defaults]
+host = "openttd.example.com"
+language = "cs"
+map_dir = "/map"
+
+[games.main]
+port = 3977
+save_dir = "/openttd/main/save"
+
+[games.creative]
+port = 3978
+save_dir = "/openttd/creative/save"
+```
+
+The settings are those of the variables, in lower case and without `OTTD_`: `host`,
+`port`, `password`, `auth`, `secret_key`, `app_name`, `save_dir`, `newgrf_dir`,
+`language` and `map_dir`. The file and the variables work together, so the passwords
+can stay out of the file as `OTTD_MAIN_PASSWORD` and `OTTD_CREATIVE_PASSWORD`.
+`OTTD_GAMES` adds games to those of the file.
+
+A setting is looked for in this order, and the first place that has it wins:
+
+1. `OTTD_<GAME>_<SETTING>` in the environment
+2. the game's table in the file
+3. `OTTD_<SETTING>` in the environment
+4. `[defaults]` in the file
+
+A setting a game has of its own counts even when it is empty. `OTTD_CREATIVE_SAVE_DIR: ""`
+is how that game goes without the save directory the others share.
+
+What to know:
+
+- A game that already has history keeps it under the tag it had: `default`, unless
+  `GAME_TAG` said otherwise. Name it that way.
+- The games do not wait for each other. One that is down or refuses the password keeps
+  trying every `RECONNECT_DELAY` seconds while the others report.
+- Each game needs its own admin port, and its own save directory if it has one. The
+  bridge does not start with two games on the same one, as one game's numbers would
+  be written under two names.
+- One `OTTD_MAP_DIR` is enough: every game's map goes into a directory of its name
+  below it.
+- With several games every log line starts with the name of the game it is about.
 
 ## Savegame metrics
 
@@ -694,6 +773,9 @@ Once logged in, every `METRICS_INTERVAL` seconds the bridge polls the company na
 economy, statistics, connected clients and the game date, converts the answers to line protocol and sends
 them to InfluxDB in one write. GameScript messages are forwarded as they arrive. If the
 connection drops or the server stays silent for too long, the bridge reconnects.
+With [several games](#several-games) each has such a connection of its own, and a
+savegame reader of its own, in separate threads; all they share is the writer to
+InfluxDB.
 
 The savegame reader ([`savegame.py`](savegame.py)) runs in its own thread. Since OpenTTD
 12 a savegame describes its own layout: every table chunk starts with a header that

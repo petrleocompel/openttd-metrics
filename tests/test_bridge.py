@@ -5,11 +5,13 @@ implements the server side of OpenTTD's X25519-PAKE handshake.
 """
 
 import hashlib
+import logging
 import os
 import socket
 import struct
 import sys
 import threading
+import time
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -320,3 +322,189 @@ def test_insecure_login_disabled_on_server_is_explained():
         client._connect()
     client.close()
     server.join()
+
+
+# ---------------------------------------------------------------------------
+# Several games
+# ---------------------------------------------------------------------------
+
+def test_one_game_is_set_up_by_the_plain_variables():
+    games = bridge.load_games({
+        "OTTD_HOST": "ottd.example", "OTTD_PORT": "14000", "OTTD_PASSWORD": "pw",
+        "GAME_TAG": "main", "OTTD_SAVE_DIR": " /save ", "OTTD_LANGUAGE": "CS",
+        "METRICS_INTERVAL": "5",
+        "OTTD_MAIN_PORT": "1",   # only read once the games are named
+    })
+    assert games == [bridge.BridgeConfig(
+        host="ottd.example", port=14000, password="pw", game_tag="main",
+        save_dir="/save", language="cs", metrics_interval=5,
+    )]
+    assert bridge.load_games({}) == [bridge.BridgeConfig()]
+
+
+def test_named_games_share_the_plain_variables_and_have_their_own(caplog):
+    games = bridge.load_games({
+        "OTTD_GAMES": "main, Test server ,main",
+        "GAME_TAG": "ignored",
+        "OTTD_HOST": "ottd.example", "OTTD_PASSWORD": "shared", "OTTD_LANGUAGE": "cs",
+        "OTTD_SAVE_DIR": "/save/main", "OTTD_MAP_DIR": "/map",
+        "OTTD_MAIN_PORT": "14000",
+        "OTTD_TEST_SERVER_PORT": "14001", "OTTD_TEST_SERVER_PASSWORD": "own",
+        "OTTD_TEST_SERVER_SAVE_DIR": "",   # this game goes without the shared directory
+        "OTTD_TEST_SERVER_AUTH": "auto", "OTTD_TEST_SERVER_SECRET_KEY": "ab" * 32,
+    })
+    assert [g.game_tag for g in games] == ["main", "Test server"]
+    main, test = games
+    assert (main.host, main.port, main.password, main.save_dir) == ("ottd.example", 14000, "shared", "/save/main")
+    assert (test.host, test.port, test.password, test.save_dir) == ("ottd.example", 14001, "own", "")
+    assert (main.auth, main.secret_key) == ("secure", None)
+    assert (test.auth, test.secret_key) == ("auto", b"\xab" * 32)
+    assert main.language == test.language == "cs" and main.map_dir == test.map_dir == "/map"
+    assert "GAME_TAG is not used" in caplog.text
+
+
+def test_games_from_a_file_and_what_wins_over_what(tmp_path):
+    path = tmp_path / "games.toml"
+    path.write_text(
+        '[defaults]\nhost = "from-defaults"\nlanguage = "cs"\napp_name = "Shared"\n\n'
+        '[games.main]\nport = 14000\nsave_dir = "/save/main"\napp_name = "Main"\n\n'
+        '[games."second game"]\nhost = "other"\nport = "14001"\npassword = "in-file"\n'
+    )
+    games = bridge.load_games({
+        "OTTD_CONFIG": str(path),
+        "OTTD_GAMES": "main,third",                 # one more than the file has
+        "OTTD_APP_NAME": "Plain",                   # over [defaults], under the game's table
+        "OTTD_SECOND_GAME_PASSWORD": "in-env",      # over the game's table
+        "OTTD_THIRD_PORT": "14002",
+    })
+    assert [g.game_tag for g in games] == ["main", "second game", "third"]
+    main, second, third = games
+    assert (main.host, main.port, main.save_dir, main.app_name) == ("from-defaults", 14000, "/save/main", "Main")
+    assert (second.host, second.port, second.password, second.app_name) == ("other", 14001, "in-env", "Plain")
+    assert (third.host, third.port, third.language, third.app_name) == ("from-defaults", 14002, "cs", "Plain")
+
+
+@pytest.mark.parametrize("env, message", [
+    ({"OTTD_GAMES": "a,b"}, "'a' and 'b' both use the admin port localhost:3977"),
+    ({"OTTD_GAMES": "a,b", "OTTD_B_PORT": "1", "OTTD_SAVE_DIR": "/save"},
+     "'a' and 'b' both read their saves from /save"),
+    ({"OTTD_GAMES": "my game,my-game"}, r"'my game' and 'my-game' would share .*OTTD_MY_GAME_"),
+    ({"OTTD_GAMES": "a,!!"}, "'!!' needs a letter or a digit"),
+    ({"OTTD_GAMES": "a", "OTTD_A_PORT": "x"}, "OTTD_A_PORT must be a number"),
+    ({"OTTD_GAMES": "a", "OTTD_A_AUTH": "x"}, "OTTD_A_AUTH must be"),
+    ({"OTTD_GAMES": "a", "OTTD_SECRET_KEY": "abc"}, "OTTD_SECRET_KEY must be 64"),
+    ({"OTTD_PORT": "x"}, "OTTD_PORT must be a number"),
+    ({"METRICS_INTERVAL": "x"}, "METRICS_INTERVAL must be a number"),
+])
+def test_settings_that_cannot_work_stop_the_bridge(env, message):
+    with pytest.raises(SystemExit, match=message):
+        bridge.load_games(env)
+
+
+@pytest.mark.parametrize("text, message", [
+    ("[defaults]\nhost = 'h'\n", "names no game"),
+    ("[games.a]\nprot = 1\n", r"\[games.a\] in .* has an unknown setting 'prot'"),
+    ("[game.a]\nport = 1\n", "unknown section 'game'"),
+    ("[games.a]\nport = 1.5\n", r"port of \[games.a\] in .* must be text or a number"),
+    ("[games.a]\nport = 'x'\n", r"port of \[games.a\] in .* must be a number"),
+    ("[games.a\n", "is not valid TOML"),
+])
+def test_a_file_that_cannot_work_stops_the_bridge(tmp_path, text, message):
+    path = tmp_path / "games.toml"
+    path.write_text(text)
+    with pytest.raises(SystemExit, match=message):
+        bridge.load_games({"OTTD_CONFIG": str(path)})
+    with pytest.raises(SystemExit, match="Cannot read OTTD_CONFIG"):
+        bridge.load_games({"OTTD_CONFIG": str(tmp_path / "missing.toml")})
+
+
+def wait_for(done, seconds: float = 5) -> bool:
+    deadline = time.monotonic() + seconds
+    while not done():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def stop_all(stop: threading.Event, threads: list[threading.Thread]) -> None:
+    stop.set()
+    for thread in threads:
+        thread.join(timeout=3)
+    assert not any(thread.is_alive() for thread in threads)
+
+
+def closed_port() -> int:
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        return listener.getsockname()[1]
+
+
+def test_two_games_at_once_keep_their_metrics_apart():
+    servers = {"one": FakeAdminServer("first"), "two": FakeAdminServer("second")}
+    games = [
+        bridge.BridgeConfig(host="127.0.0.1", port=server.port, password=server.password,
+                            game_tag=name, reconnect_delay=60)
+        for name, server in servers.items()
+    ]
+    writer, stop = RecordingWriter(), threading.Event()
+    threads = bridge.start(games, writer, stop)
+    assert [thread.game for thread in threads] == ["one", "two"]
+    try:
+        assert wait_for(lambda: len(writer.lines) == 6)
+    finally:
+        stop_all(stop, threads)
+    for server in servers.values():
+        server.join()
+    for name in servers:
+        mine = [line.split(",")[0] for line in writer.lines if f",game={name}" in line]
+        assert mine == ["openttd_company_fleet", "openttd_game", "openttd_company_players"]
+
+
+def test_a_game_that_is_down_does_not_hold_up_the_others(caplog):
+    server = FakeAdminServer("s3cret")
+    games = [
+        bridge.BridgeConfig(host="127.0.0.1", port=closed_port(), password="x",
+                            game_tag="down", reconnect_delay=0.02),
+        bridge.BridgeConfig(host="127.0.0.1", port=server.port, password="s3cret",
+                            game_tag="up", reconnect_delay=60),
+    ]
+    writer, stop = RecordingWriter(), threading.Event()
+    with caplog.at_level("WARNING", logger="metrics-bridge"):
+        threads = bridge.start(games, writer, stop)
+        try:
+            assert wait_for(lambda: len(writer.lines) == 3)
+            # The game that is down has been tried more than once meanwhile.
+            assert wait_for(lambda: sum("Connection lost" in r.message and r.threadName == "admin-down"
+                                        for r in caplog.records) >= 2)
+        finally:
+            stop_all(stop, threads)
+    server.join()
+    assert all(",game=up" in line for line in writer.lines)
+
+
+def test_stopping_says_goodbye_to_the_server():
+    server = FakeAdminServer("s3cret")
+    cfg = bridge.BridgeConfig(host="127.0.0.1", port=server.port, password="s3cret",
+                              metrics_interval=0)   # no polls: the connection just stays open
+    stop = threading.Event()
+    threads = bridge.start([cfg], RecordingWriter(), stop)
+    assert not hasattr(threads[0], "game")           # one game: log lines stay as they were
+    assert wait_for(lambda: any(ptype == PktType.ADMIN_PING for ptype, _ in server.received))
+    stop_all(stop, threads)
+    server.join()
+    assert server.received[-1][0] == PktType.ADMIN_QUIT
+
+
+def test_log_lines_of_a_game_carry_its_name():
+    def formatted() -> str:
+        record = logging.LogRecord("metrics-bridge", logging.INFO, __file__, 1, "Connecting", None, None)
+        bridge._GameName().filter(record)
+        return logging.Formatter("%(game)s%(message)s").format(record)
+
+    seen = []
+    thread = threading.Thread(target=lambda: seen.append(formatted()))
+    thread.game = "main"
+    thread.start()
+    thread.join()
+    assert seen == ["[main] Connecting"]
+    assert formatted() == "Connecting"               # a thread that belongs to no game

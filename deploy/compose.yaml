@@ -25,6 +25,15 @@ services:
 
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
+      # Optional: several games in one bridge. A name is the game's tag instead
+      # of GAME_TAG; any OTTD_* setting can be given for one game as
+      # OTTD_<NAME>_..., and the plain variable is what the games share.
+      # See "Several games" in the README, also for games.example.toml.
+      # OTTD_GAMES: main,creative
+      # OTTD_MAIN_PORT: "3977"
+      # OTTD_CREATIVE_PORT: "3978"
+      # OTTD_CREATIVE_PASSWORD: ${CREATIVE_PASSWORD}
+
       # Optional: read the server's autosaves for per-vehicle, line, station and
       # expense metrics. Uncomment these and the volumes below.
       # OTTD_SAVE_DIR: /openttd/save
