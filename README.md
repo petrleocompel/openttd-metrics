@@ -488,6 +488,12 @@ of the cargo distribution (`openttd_link` below), and it is written without a ma
 It has the tags of `openttd_line` and `origin` and `destination`, and the field
 `vehicles`, the number of vehicles of the line.
 
+`openttd_line_cargo` says what a line can carry: one point for every cargo its vehicles
+have room for, with the tags `vehicle_type`, `line` and `cargo`. A train of coaches and
+a mail van has two. `capacity` is the room for that cargo in all its vehicles together,
+`vehicles` how many of them carry it and `fleet` how many the line has. It is what a
+link several lines travel is split by.
+
 `openttd_line_path` has the way itself, in straight pieces: one point for every piece,
 with the tags of `openttd_line` and `piece`, a number within the line. A train's way
 follows the rails and a road vehicle's the roads, over bridges, through tunnels and
@@ -615,6 +621,43 @@ port as JSON, which the bridge converts to the two measurements above.
 OpenTTD loads a GameScript only when a game is created, so it cannot be added to a game
 that is already running. The script targets GameScript API 15 and has not yet been run
 on OpenTTD 16.
+
+## Network report
+
+For a game that plays with cargo distribution, [`tools/network_report.py`](tools/network_report.py)
+reads one savegame and says what its network needs. It uses the standard library alone
+and needs neither the bridge nor InfluxDB:
+
+```sh
+python tools/network_report.py autosave3.sav --newgrf /path/to/newgrf --language cs --rate 41 --unit Kč
+```
+
+It works with the game's own link graph, the numbers of the cargo flow overlay: for
+every link, one cargo from a station to the next one its vehicles stop at, what the
+vehicles could have carried in a month, what they did carry, what the game plans to send
+and what waits for it. A link belongs to the lines that travel it and can carry its
+cargo; where several do, its numbers are split by what their vehicles hold of that cargo.
+
+| Section | What it lists |
+| --- | --- |
+| Strengthen | Lines by the capacity they miss per month, with an estimate of the vehicles to add. |
+| The most overloaded links | The links themselves, with every line that travels them. |
+| Backlog | Links with six or more months of their capacity waiting. |
+| Refit | Two stations between which one cargo is overloaded and another has idle capacity. |
+| Thin out | Lines with several vehicles whose busiest link is under half full. |
+| Losing money | Lines whose vehicles of two years or more lost money last year. |
+| Fix | Cargo that waits while vehicles leave part-empty, a way that takes far longer than the way back, cargo without a route, cargo nothing picked up for 20 days. |
+| Watch | Links with more planned than their capacity, but little carried and little waiting. |
+| Fleet care | Vehicles that are stopped, crashed, past their lifespan, unreliable or without orders. |
+
+`--line NAME` prints one line stop by stop instead, and `--station NAME` what waits at a
+station with the lines that stop there. `--cargo NAME` keeps to one cargo, `--company N`
+to one company, and `--top N` sets the rows per section. The estimates are linear and describe one month
+of the link graph: add vehicles in steps and run it again on a later autosave.
+
+For an agent, [`.claude/skills/network-advice`](.claude/skills/network-advice/SKILL.md)
+is a Claude Code skill that runs the report and turns it into advice: what to strengthen,
+what to adjust and what to cut back.
 
 ## Troubleshooting
 

@@ -964,6 +964,9 @@ class Vehicle:
     #: keeps it under and its name. Both are missing in a savegame without models.
     engine: Optional[int] = None
     model: str = ""
+    #: How much of each cargo it can carry: a train with a mail van, an
+    #: aircraft with passengers and mail. ``capacity`` is their sum.
+    capacities: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -1820,6 +1823,7 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
             build_year=common.get("build_year", 0),
             order_list=order_ref,
             broken_down=common.get("breakdown_ctr", 0) == 1,
+            capacities={cargo_name(c): n for c, n in capacities.items()},
         )
         if "x_pos" in common and "y_pos" in common:
             vehicle.position = (common["x_pos"] / _TILE_SIZE, common["y_pos"] / _TILE_SIZE)
@@ -2174,6 +2178,19 @@ def snapshot_to_lines(snap: Snapshot, game_tag: str, ts: str,
 
     # Hops need no map: they tie a line to the links of the cargo distribution.
     for line in snap.lines:
+        # What the line can carry of each cargo: its part of a link that
+        # several lines travel, and a train's mail van next to its coaches.
+        holds: dict[str, list[int]] = {}
+        for v in line.vehicles:
+            for name, amount in v.capacities.items():
+                held = holds.setdefault(name, [0, 0])
+                held[0] += amount
+                held[1] += 1
+        for name, (amount, carrying) in holds.items():
+            out.append(
+                f"openttd_line_cargo,{company_tags(line.company)},vehicle_type={line.type},"
+                f"line={_tag(line.name)},cargo={_tag(name)} "
+                f"capacity={amount}i,vehicles={carrying}i,fleet={len(line.vehicles)}i{suffix}")
         cargoes = {v.cargo for v in line.vehicles}
         cargo = cargoes.pop() if len(cargoes) == 1 else "Mixed"
         for origin, destination in line.hops:

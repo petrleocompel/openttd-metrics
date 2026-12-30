@@ -303,14 +303,15 @@ def test_vehicles(save_path):
     assert (train.profit_this_year, train.profit_last_year) == (-120, -3000)
     assert train.value == 5900            # engine + wagon
     assert (train.capacity, train.load, train.cargo) == (160, 7, "Coal")
+    assert train.capacities == {"Coal": 160}
     assert train.reliability == 50
     assert (train.age_days, train.max_age_days, train.breakdowns, train.build_year) == (1000, 7000, 2, 1950)
     assert not train.stopped
 
     bus = vehicles[(0, "road", 1)]
-    assert (bus.name, bus.cargo) == ("Bus One", "Passengers")
+    assert (bus.name, bus.cargo, bus.capacities) == ("Bus One", "Passengers", {"Passengers": 31})
     lorry = vehicles[(0, "road", 2)]
-    assert lorry.stopped and lorry.cargo == "None"   # no capacity at all
+    assert lorry.stopped and lorry.cargo == "None" and lorry.capacities == {}   # no capacity at all
     assert lorry.profit_last_year == -2   # fixed point rounds towards minus infinity, as in game
 
 
@@ -1675,8 +1676,14 @@ def test_line_protocol(save_path):
         "openttd_vehicle": 4, "openttd_line": 3, "openttd_station_cargo": 2,
         "openttd_station": 1, "openttd_company_expenses": 13, "openttd_company_cargo": 2,
         "openttd_town_cargo": 1, "openttd_town_rating": 1, "openttd_industry_cargo": 2,
-        "openttd_savegame": 1, "openttd_line_hop": 4, "openttd_link": 2,
+        "openttd_savegame": 1, "openttd_line_hop": 4, "openttd_link": 2, "openttd_line_cargo": 2,
     }
+    # What a line holds of each cargo: the lorry of the road line holds nothing.
+    assert sorted(l.split(",vehicle_type=")[1] for l in by_measurement["openttd_line_cargo"]) == [
+        "road,line=Coal\\,\\ Inc\\ \\=\\ Pit\\ →\\ Alpha\\ North,cargo=Passengers "
+        "capacity=31i,vehicles=1i,fleet=2i 1700000000",
+        "train,line=Coal\\ run,cargo=Coal capacity=160i,vehicles=1i,fleet=1i 1700000000",
+    ]
 
     train = next(l for l in by_measurement["openttd_vehicle"] if "vehicle_type=train" in l)
     assert train.startswith(
