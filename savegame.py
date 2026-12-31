@@ -2481,20 +2481,18 @@ def map_directory(game_tag: str) -> str:
     return "_" if name in ("", ".", "..") else name
 
 
-def newest_save(save_dir: Path) -> Optional[Path]:
-    """The most recently written ``*.sav`` below ``save_dir``."""
-    best, best_mtime = None, -1.0
+def list_saves(save_dir: Path) -> list[tuple[float, Path]]:
+    """Every ``*.sav`` below ``save_dir`` with the time it was last written."""
+    saves = []
     try:
         for path in save_dir.rglob("*.sav"):
             try:
-                mtime = path.stat().st_mtime
+                saves.append((path.stat().st_mtime, path))
             except OSError:
                 continue
-            if mtime > best_mtime:
-                best, best_mtime = path, mtime
     except OSError as exc:
         log.warning("Cannot list %s: %s", save_dir, exc)
-    return best
+    return saves
 
 
 class SaveWatcher(threading.Thread):
@@ -2503,6 +2501,15 @@ class SaveWatcher(threading.Thread):
     #: A save must be untouched this long before it is read, so that a file
     #: the game is still writing is not picked up half-finished.
     SETTLE_SECONDS = 3.0
+    #: After the server said it is writing a save (see :meth:`expect`): how
+    #: long to look for it, and how often.
+    EXPECT_SECONDS = 30.0
+    EXPECT_POLL = 0.25
+    #: An autosave counts as due from this long before the moment the last
+    #: two predict until this long after it.
+    AUTOSAVE_EARLY, AUTOSAVE_LATE = 8.0, 4.0
+    #: Autosaves closer together than this say nothing about the interval.
+    AUTOSAVE_MIN_GAP = 30.0
 
     def __init__(self, save_dir: str, write: Callable[[list[str]], bool],
                  game_tag: str, *, newgrf_dir: Optional[str] = None, language: str = "en",
@@ -2532,6 +2539,11 @@ class SaveWatcher(threading.Thread):
         self.polled = threading.Event()
         self._seen: Optional[tuple] = None
         self._warned_empty = False
+        #: Until when (``time.monotonic``) a save the server announced is looked for.
+        self._expect_until = 0.0
+        self._wake = threading.Event()
+        #: When the last few autosaves were written, the newest first.
+        self._autosaves: tuple[float, ...] = ()
 
     def run(self) -> None:
         log.info("Reading savegames from %s", self.save_dir)
@@ -2540,7 +2552,45 @@ class SaveWatcher(threading.Thread):
                 self.poll()
             except Exception:  # never let a bad save stop the watcher
                 log.exception("Unexpected error while reading a savegame")
-            self.stop_event.wait(self.poll_interval)
+            self._sleep()
+
+    def _sleep(self) -> None:
+        """Wait for the next look: the poll interval, less while a save is
+        expected, and no longer than until one is announced or the bridge stops."""
+        until = time.monotonic() + self.poll_interval
+        while not self.stop_event.is_set():
+            if self.expecting():
+                until = min(until, time.monotonic() + self.EXPECT_POLL)
+            left = until - time.monotonic()
+            if left <= 0:
+                return
+            if self._wake.wait(min(left, 0.5)):
+                self._wake.clear()
+                return
+
+    def expect(self) -> None:
+        """The server is writing a savegame right now, because the bridge asked
+        for it. It is read as soon as it is whole, without waiting for it to
+        settle."""
+        self._expect_until = time.monotonic() + self.EXPECT_SECONDS
+        self._wake.set()
+
+    def expecting(self) -> bool:
+        return time.monotonic() < self._expect_until
+
+    def autosave_due(self) -> bool:
+        """Whether the server is about to write an autosave, going by the last
+        few: the next is expected as long after the newest as the two closest
+        to each other are apart, which leaves out the breaks of a paused game.
+        The game skips an autosave that falls into another save, so the bridge
+        asks for none then. After a pause the guess is wrong, which costs
+        nothing: the autosave comes later than expected."""
+        times = self._autosaves
+        gaps = [a - b for a, b in zip(times, times[1:]) if a - b >= self.AUTOSAVE_MIN_GAP]
+        if not gaps:
+            return False
+        due = times[0] + min(gaps)
+        return due - self.AUTOSAVE_EARLY <= time.time() <= due + self.AUTOSAVE_LATE
 
     def poll(self) -> bool:
         """Publish the newest save if it has not been published yet."""
@@ -2550,7 +2600,10 @@ class SaveWatcher(threading.Thread):
             self.polled.set()
 
     def _poll(self) -> bool:
-        path = newest_save(self.save_dir)
+        saves = list_saves(self.save_dir)
+        self._autosaves = tuple(sorted(
+            (mtime for mtime, path in saves if path.name.startswith("autosave")), reverse=True)[:4])
+        path = max(saves, key=lambda save: save[0])[1] if saves else None
         if path is None:
             if not self._warned_empty:
                 log.warning("No *.sav files in %s yet; enable autosave on the server",
@@ -2563,19 +2616,33 @@ class SaveWatcher(threading.Thread):
         except OSError:
             return False
         key = (str(path), stat.st_mtime_ns, stat.st_size)
-        if key == self._seen or time.time() - stat.st_mtime < self.SETTLE_SECONDS:
+        expected = self.expecting()
+        if key == self._seen:
+            return False
+        if not expected and time.time() - stat.st_mtime < self.SETTLE_SECONDS:
             return False
 
         started = time.monotonic()
         try:
             snap = parse_snapshot(path, self.newgrfs, self.language)
         except SaveError as exc:
+            if expected:
+                return False   # still being written: the next look is a moment away
             log.warning("Skipping %s: %s", path.name, exc)
             self._seen = key
             return False
         except OSError as exc:
             log.warning("Cannot read %s: %s", path, exc)
             return False
+        if expected:
+            # Whole only if the game did not write to it while it was read.
+            try:
+                after = path.stat()
+            except OSError:
+                return False
+            if (after.st_mtime_ns, after.st_size) != (stat.st_mtime_ns, stat.st_size):
+                return False
+            self._expect_until = 0.0
 
         snap.file_size = stat.st_size
         snap.parse_ms = int((time.monotonic() - started) * 1000)

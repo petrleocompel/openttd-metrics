@@ -11,6 +11,7 @@
 host = "openttd.example.com"
 language = "en"          # en or cs
 map_dir = "/map"         # every game draws into a directory of its name below it
+live_interval = 60       # seconds between live snapshots of a game with a save_dir; 0 is off
 
 [games.main]
 port = 3977              # the admin port, not the game port

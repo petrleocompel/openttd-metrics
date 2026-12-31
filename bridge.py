@@ -38,6 +38,13 @@ Configuration (environment variables):
                        dashboard; Grafana must serve it
     SAVE_POLL_INTERVAL Seconds between checks for a new  (default: 15)
                        savegame
+    OTTD_LIVE_INTERVAL Seconds between savegames the     (default: 0, off)
+                       bridge asks the server for, so
+                       that the savegame metrics do not
+                       wait for an autosave. The server
+                       writes them to metrics-live.sav in
+                       OTTD_SAVE_DIR, only while the game
+                       runs
 
     INFLUX_URL         InfluxDB base URL                 (default: http://localhost:8086)
     INFLUX_VERSION     "v1" or "v2"                      (default: v2)
@@ -86,7 +93,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Mapping, Optional
 
-__version__ = "2.14.0"
+__version__ = "2.15.0"
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +129,7 @@ class PktType:
     ADMIN_QUIT             = 1
     ADMIN_UPDATE_FREQUENCY = 2
     ADMIN_POLL             = 3
+    ADMIN_RCON             = 5
     ADMIN_PING             = 7
     ADMIN_JOIN_SECURE      = 9
     ADMIN_AUTH_RESPONSE    = 10
@@ -141,7 +149,9 @@ class PktType:
     SERVER_COMPANY_REMOVE  = 116
     SERVER_COMPANY_ECONOMY = 117
     SERVER_COMPANY_STATS   = 118
+    SERVER_RCON            = 120
     SERVER_GAMESCRIPT      = 124
+    SERVER_RCON_END        = 125
     SERVER_PONG            = 126
     SERVER_AUTH_REQUEST    = 128
     SERVER_ENABLE_ENC      = 129
@@ -203,6 +213,12 @@ class ErrorCode:
 
 
 POLL_ALL = 0xFFFFFFFF
+#: The savegame the server writes for the bridge between its autosaves, without
+#: the ``.sav`` the game adds. Always the same file, so the autosaves stay what
+#: they are: the backups of the game.
+LIVE_SAVE = "metrics-live"
+#: The least OTTD_LIVE_INTERVAL: the game stands still while it copies its state.
+MIN_LIVE_INTERVAL = 10
 SERVER_CLIENT_ID = 1      # the server lists itself as a client
 SPECTATOR = 255           # company id of clients that are not in a company
 
@@ -707,13 +723,14 @@ class BridgeConfig:
     language: str = "en"
     map_dir: str = ""
     save_poll_interval: float = 15
+    live_interval: float = 0
 
 
 #: What every game can have of its own. The name is the key in the file of
 #: ``OTTD_CONFIG``; in the environment it is in upper case, after ``OTTD_``
 #: for all games and after ``OTTD_<GAME>_`` for one.
 GAME_SETTINGS = ("host", "port", "password", "auth", "secret_key", "app_name",
-                 "save_dir", "newgrf_dir", "language", "map_dir")
+                 "save_dir", "newgrf_dir", "language", "map_dir", "live_interval")
 
 
 def game_env_key(game: str) -> str:
@@ -844,6 +861,19 @@ def load_games(env: Mapping[str, str] = os.environ) -> list[BridgeConfig]:
         except ValueError:
             raise SystemExit(f"{source} must be a number")
 
+        save_dir = setting("save_dir")[0].strip()
+        live, source = setting("live_interval", "0")
+        try:
+            live = float(live.strip() or 0)
+        except ValueError:
+            raise SystemExit(f"{source} must be a number")
+        if live != 0 and not live >= MIN_LIVE_INTERVAL:
+            raise SystemExit(f"{source} must be 0 (off) or at least {MIN_LIVE_INTERVAL} seconds")
+        if live and not save_dir:
+            # Not an error: the games may share the interval and one go without savegames.
+            log.warning("Game '%s' has no save directory, so %s is not used for it", name, source)
+            live = 0
+
         games.append(BridgeConfig(
             host=setting("host", "localhost")[0].strip(),
             port=port,
@@ -854,11 +884,12 @@ def load_games(env: Mapping[str, str] = os.environ) -> list[BridgeConfig]:
             game_tag=name,
             reconnect_delay=interval("RECONNECT_DELAY", "10"),
             metrics_interval=interval("METRICS_INTERVAL", "15"),
-            save_dir=setting("save_dir")[0].strip(),
+            save_dir=save_dir,
             newgrf_dir=setting("newgrf_dir")[0].strip(),
             language=setting("language")[0].strip().lower() or "en",
             map_dir=setting("map_dir")[0].strip(),
             save_poll_interval=max(interval("SAVE_POLL_INTERVAL", "15"), 1),
+            live_interval=live,
         ))
 
     # Two games that read the same server or the same saves would write one
@@ -893,6 +924,9 @@ class AdminClient:
     _IDLE_TIMEOUT_MIN = 60    # seconds without any packet before we reconnect
     _BATCH_WINDOW = 0.25      # seconds to wait for more packets before writing
     _STOP_CHECK = 0.5         # seconds between looks at the stop event while waiting
+    _LIVE_TIMEOUT = 30        # seconds to wait for the server's answer to a live save
+    _LIVE_RETRY = 10          # seconds to stay clear of an autosave that is due
+    _LIVE_SLOW = 1.0          # seconds of a save's answer that are worth a warning
 
     def __init__(self, cfg: BridgeConfig, writer: InfluxWriter,
                  stop: Optional[threading.Event] = None) -> None:
@@ -914,6 +948,16 @@ class AdminClient:
         #: Whether the fleet can be reported yet. With savegames it waits for
         #: the first look at them, or every start would report trams as buses once.
         self.fleet_ready: Callable[[], bool] = lambda: True
+        #: The game date of the last poll, and of the last live save.
+        self._date: Optional[int] = None
+        self._live_date: Optional[int] = None
+        #: When the live save the server has not answered yet was asked for.
+        self._live_sent: Optional[float] = None
+        self._live_failed = False
+        #: Told that the server has started writing a live save.
+        self.live_saved: Callable[[], None] = lambda: None
+        #: Whether the server is about to write an autosave (see :meth:`_live_save`).
+        self.autosave_due: Callable[[], bool] = lambda: False
 
     # ------------------------------------------------------------------ #
     # Public
@@ -991,7 +1035,11 @@ class AdminClient:
                 self.close()
 
         self._subscribe(UpdateType.GAMESCRIPT, UpdateFrequency.AUTOMATIC)
+        self._live_sent = None
         log.info("Connected; collecting metrics every %g s", self._cfg.metrics_interval)
+        if self._cfg.live_interval > 0:
+            log.info("Asking the server to save %s.sav every %g s while the game runs",
+                     LIVE_SAVE, self._cfg.live_interval)
 
     def _join_insecure(self) -> None:
         self._send(
@@ -1112,6 +1160,61 @@ class AdminClient:
         self._send(PktType.ADMIN_POLL, PacketBuilder().uint8(update_type).uint32(arg).build())
 
     # ------------------------------------------------------------------ #
+    # Live saves
+    # ------------------------------------------------------------------ #
+
+    def _live_save(self) -> float:
+        """Ask the server for a savegame, unless this is not the moment for
+        one. Returns the seconds until the next look.
+
+        The server answers a ``save`` that arrives during another save as if
+        it had saved, and skips an autosave that falls into ours the same
+        way. So one is asked for only after the last was answered, and not
+        when an autosave is due. A game that stands still is not saved again:
+        its savegame would say what the last one said."""
+        cfg, now = self._cfg, time.monotonic()
+        if self._live_sent is not None:
+            if now - self._live_sent < self._LIVE_TIMEOUT:
+                return min(1.0, cfg.live_interval)
+            log.warning("The server did not answer 'save %s' within %g s", LIVE_SAVE, self._LIVE_TIMEOUT)
+            self._live_sent = None
+        if self._date is not None and self._date == self._live_date:
+            # Paused. The next poll that reports another date is soon enough.
+            return min(cfg.live_interval, max(cfg.metrics_interval, 1.0))
+        if self.autosave_due():
+            log.debug("An autosave is due; the live save waits")
+            return self._LIVE_RETRY
+        self._send(PktType.ADMIN_RCON, PacketBuilder().string(f"save {LIVE_SAVE}").build())
+        self._live_sent, self._live_date, self._live_failed = now, self._date, False
+        return cfg.live_interval
+
+    def _handle_rcon(self, reader: PacketReader) -> None:
+        """A line the server's console printed for our command."""
+        reader.read_uint16()   # colour
+        text = reader.read_string()
+        log.debug("Server console: %s", text)
+        if self._live_sent is not None and "failed" in text.lower():
+            self._live_failed = True
+            log.warning("The server could not write %s.sav (%s). Can it write to its save "
+                        "directory?", LIVE_SAVE, text)
+
+    def _handle_rcon_end(self, reader: PacketReader) -> None:
+        """The server is done with a command. For ``save`` that means the game
+        state is copied and the game runs again; the file follows shortly."""
+        if reader.read_string() != f"save {LIVE_SAVE}" or self._live_sent is None:
+            return
+        took = time.monotonic() - self._live_sent
+        self._live_sent = None
+        if self._live_failed:
+            return
+        if took > self._LIVE_SLOW:
+            log.warning("The server took %.1f s to answer 'save %s'; the game stands still "
+                        "that long. Consider a longer OTTD_LIVE_INTERVAL", took, LIVE_SAVE)
+        else:
+            log.debug("The server answered 'save %s' in %d ms", LIVE_SAVE, took * 1000)
+        self.live_saved()
+
+    # ------------------------------------------------------------------ #
     # Main receive loop
     # ------------------------------------------------------------------ #
 
@@ -1121,6 +1224,8 @@ class AdminClient:
         next_poll = time.monotonic()
         last_packet = time.monotonic()
         ping_id = 0
+        live = self._cfg.live_interval
+        next_live = time.monotonic() + live if live > 0 else float("inf")
 
         while True:
             now = time.monotonic()
@@ -1139,10 +1244,12 @@ class AdminClient:
                     ping_id = (ping_id + 1) & 0xFFFFFFFF
                     self._send(PktType.ADMIN_PING, PacketBuilder().uint32(ping_id).build())
                     next_poll = now + self._IDLE_TIMEOUT_MIN / 3
+            if now >= next_live:
+                next_live = now + self._live_save()
 
             # While lines are pending only wait briefly for the rest of the burst,
             # so one poll ends up as one InfluxDB write.
-            wait = max(0.0, next_poll - time.monotonic())
+            wait = max(0.0, min(next_poll, next_live) - time.monotonic())
             packet = self._recv(min(wait, self._BATCH_WINDOW) if self._lines else wait)
             if packet is None:
                 self._flush()
@@ -1183,6 +1290,7 @@ class AdminClient:
                 self._polled_clients[client_id] = reader.read_uint8()
         elif ptype == PktType.SERVER_DATE:
             days = reader.read_uint32()
+            self._date = days
             # Companies that were not reported by this poll no longer exist.
             self._companies = {
                 cid: name for cid, name in self._companies.items() if cid in self._polled_companies
@@ -1195,10 +1303,15 @@ class AdminClient:
             self._polled_clients = {}
         elif ptype == PktType.SERVER_GAMESCRIPT:
             self._handle_gamescript(reader)
+        elif ptype == PktType.SERVER_RCON:
+            self._handle_rcon(reader)
+        elif ptype == PktType.SERVER_RCON_END:
+            self._handle_rcon_end(reader)
         elif ptype == PktType.SERVER_WELCOME:
             self._handle_welcome(reader)
         elif ptype == PktType.SERVER_NEW_GAME:
             log.info("Server started a new game")
+            self._date = self._live_date = None
             self._companies.clear()
             self._polled_companies.clear()
             self._polled_clients.clear()
@@ -1319,6 +1432,9 @@ def start(games: list[BridgeConfig], writer: InfluxWriter,
                 on_snapshot=client.saw_snapshot,
             )
             client.fleet_ready = watcher.polled.is_set
+            if cfg.live_interval > 0:
+                client.live_saved = watcher.expect
+                client.autosave_due = watcher.autosave_due
             mine.append(watcher)
         if len(games) > 1:
             for thread in mine:
@@ -1346,8 +1462,9 @@ def main() -> None:
     )
     for cfg in games:
         if len(games) > 1:
-            log.info("Game '%s': admin port %s:%s, savegames %s",
-                     cfg.game_tag, cfg.host, cfg.port, cfg.save_dir or "not read")
+            log.info("Game '%s': admin port %s:%s, savegames %s%s",
+                     cfg.game_tag, cfg.host, cfg.port, cfg.save_dir or "not read",
+                     f", a live save every {cfg.live_interval:g} s" if cfg.live_interval else "")
         if not cfg.password and not cfg.secret_key:
             log.warning("Game '%s' has no password: the admin port needs admin_password "
                         "to be configured and given as OTTD_PASSWORD.", cfg.game_tag)

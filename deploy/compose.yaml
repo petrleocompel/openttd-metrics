@@ -40,6 +40,9 @@ services:
       # OTTD_NEWGRF_DIR: /openttd/newgrf
       # OTTD_LANGUAGE: cs   # default names as the Czech game writes them
       # OTTD_MAP_DIR: /map  # the picture for the OpenTTD Map dashboard
+      # Ask the server for a savegame every minute instead of waiting for its
+      # autosaves; see "Live snapshots" in the README.
+      # OTTD_LIVE_INTERVAL: "60"
     # volumes:
     #   - /path/to/openttd/save:/openttd/save:ro
     #   - /path/to/openttd/newgrf:/openttd/newgrf:ro

@@ -1794,6 +1794,117 @@ def test_watcher_waits_for_a_save_to_settle(tmp_path):
     assert watcher.poll() is True
 
 
+def test_watcher_reads_an_expected_save_as_soon_as_it_is_whole(tmp_path):
+    written = []
+    watcher = make_watcher(tmp_path, written)
+    old = tmp_path / "autosave0.sav"
+    old.write_bytes(sample_save())
+    age(old, 60)
+    assert watcher.poll() is True
+
+    watcher.expect()                                  # the server said it is saving
+    assert watcher.expecting()
+    assert watcher.poll() is False                    # nothing new yet
+    live = tmp_path / "metrics-live.sav"
+    whole = sample_save()
+    live.write_bytes(b"")                             # opened by the game
+    assert watcher.poll() is False
+    live.write_bytes(whole[:len(whole) // 2])         # half written
+    assert watcher.poll() is False and len(written) == 1
+    live.write_bytes(whole)
+    assert watcher.poll() is True                     # read at once, without settling
+    assert len(written) == 2 and not watcher.expecting()
+    assert watcher.poll() is False
+
+    live.write_bytes(whole)                           # a save nobody announced settles first
+    assert watcher.poll() is False
+    age(live, 10)
+    assert watcher.poll() is True
+
+
+def test_watcher_does_not_trust_a_save_that_changed_while_it_was_read(tmp_path, monkeypatch):
+    written = []
+    watcher = make_watcher(tmp_path, written)
+    live = tmp_path / "metrics-live.sav"
+    live.write_bytes(sample_save())
+    parse = sg.parse_snapshot
+
+    def parse_while_the_game_writes(path, *args):
+        snap = parse(path, *args)
+        age(path, -1)                                 # the game wrote to it meanwhile
+        return snap
+
+    watcher.expect()
+    monkeypatch.setattr(sg, "parse_snapshot", parse_while_the_game_writes)
+    assert watcher.poll() is False and written == []
+    monkeypatch.setattr(sg, "parse_snapshot", parse)
+    assert watcher.poll() is True and len(written) == 1
+
+
+def test_an_expected_save_that_never_comes_is_given_up(tmp_path):
+    written = []
+    watcher = make_watcher(tmp_path, written)
+    watcher.EXPECT_SECONDS = 0.05
+    watcher.expect()
+    path = tmp_path / "metrics-live.sav"
+    path.write_bytes(b"OTTX" + struct.pack(">HH", 368, 0) + b"garbage")
+    assert watcher.poll() is False                    # could still be on its way
+    time.sleep(0.06)
+    assert not watcher.expecting()
+    age(path, 10)
+    assert watcher.poll() is False and written == []  # now it is a bad save like any other
+
+
+def test_watcher_wakes_up_for_an_expected_save(tmp_path):
+    written = []
+    watcher = make_watcher(tmp_path, written)
+    watcher.poll_interval = 60
+    watcher.start()
+    try:
+        assert watcher.polled.wait(2)
+        (tmp_path / "metrics-live.sav").write_bytes(sample_save())
+        watcher.expect()
+        deadline = time.monotonic() + 3
+        while not written:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+    finally:
+        watcher.stop_event.set()
+        watcher.join(timeout=3)
+    assert not watcher.is_alive()
+
+
+def test_watcher_knows_when_an_autosave_is_due(tmp_path):
+    watcher = make_watcher(tmp_path, [])
+    sub = tmp_path / "autosave"
+    sub.mkdir()
+    for name, seconds in (("autosave0.sav", 1205), ("autosave1.sav", 600), ("exit.sav", 2), ("metrics-live.sav", 1)):
+        (sub / name).write_bytes(sample_save())
+        age(sub / name, seconds)
+    watcher.poll()
+    assert watcher.autosave_due()                     # 605 s apart, the last one 600 s ago
+    (sub / "autosave2.sav").write_bytes(sample_save())
+    age(sub / "autosave2.sav", 5)
+    age(sub / "autosave1.sav", 90000)
+    age(sub / "autosave0.sav", 90605)
+    watcher.poll()
+    assert not watcher.autosave_due()                 # one was just written
+    age(sub / "autosave2.sav", 603)
+    watcher.poll()
+    assert watcher.autosave_due()                     # a day's break before it does not count
+    (sub / "autosave2.sav").unlink()
+    age(sub / "autosave0.sav", 1205)
+    age(sub / "autosave1.sav", 300)
+    watcher.poll()
+    assert not watcher.autosave_due()                 # half way
+    age(sub / "autosave1.sav", 1500)
+    watcher.poll()
+    assert not watcher.autosave_due()                 # long overdue: the game was paused
+    (sub / "autosave0.sav").unlink()
+    watcher.poll()
+    assert not watcher.autosave_due()                 # one autosave says nothing
+
+
 def test_watcher_retries_after_a_failed_write_but_not_a_bad_save(tmp_path):
     written, healthy = [], [False]
     watcher = make_watcher(tmp_path, written, ok=lambda: healthy[0])

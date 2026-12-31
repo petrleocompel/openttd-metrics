@@ -166,9 +166,18 @@ def test_gamescript_unknown_or_invalid_messages_are_ignored():
 class FakeAdminServer:
     """Server side of the admin login, mirroring OpenTTD's network_admin.cpp."""
 
-    def __init__(self, password: str, allow_insecure: bool = False) -> None:
+    def __init__(self, password: str, allow_insecure: bool = False, *, stay: bool = False,
+                 date: int = 714577, console: str = "Map successfully saved to 'metrics-live.sav'.") -> None:
         self.password = password
         self.allow_insecure = allow_insecure
+        #: Keep serving after the first date instead of shutting down.
+        self.stay = stay
+        #: The game date; a test moves it to let the game run.
+        self.date = date
+        #: What the console prints for a command, or None to leave it unanswered.
+        self.console: str | None = console
+        #: Called with every console command, before it is answered.
+        self.on_command = lambda command: None
         self.received: list[tuple[int, bytes]] = []
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port = self._listener.getsockname()[1]
@@ -243,8 +252,13 @@ class FakeAdminServer:
                         struct.pack("<I", client_id) + b"10.0.0.1\x00Name\x00\x00"
                         + struct.pack("<IB", 714000, company),
                     )
-                self._write(conn, PktType.SERVER_DATE, struct.pack("<I", 714577))
-                self._write(conn, PktType.SERVER_SHUTDOWN)
+                self._write(conn, PktType.SERVER_DATE, struct.pack("<I", self.date))
+                if not self.stay:
+                    self._write(conn, PktType.SERVER_SHUTDOWN)
+            if packet[0] == PktType.ADMIN_RCON and self.console is not None:
+                self.on_command(packet[1][:-1].decode())
+                self._write(conn, PktType.SERVER_RCON, struct.pack("<H", 2) + self.console.encode() + b"\0")
+                self._write(conn, PktType.SERVER_RCON_END, packet[1])
 
     def _authenticate(self, conn) -> bool:
         secret = X25519PrivateKey.generate()
@@ -358,6 +372,133 @@ def test_insecure_login_disabled_on_server_is_explained():
 
 
 # ---------------------------------------------------------------------------
+# Live saves
+# ---------------------------------------------------------------------------
+
+class LiveGame:
+    """A client that asks its server for live saves, running until the test ends."""
+
+    def __init__(self, **server_settings) -> None:
+        self.server = FakeAdminServer("s3cret", stay=True, **server_settings)
+        cfg = bridge.BridgeConfig(host="127.0.0.1", port=self.server.port, password="s3cret",
+                                  metrics_interval=0.02, live_interval=0.05, reconnect_delay=60)
+        self.stop = threading.Event()
+        self.client = bridge.AdminClient(cfg, RecordingWriter(), self.stop)
+        self.saved = []
+        self.client.live_saved = lambda: self.saved.append(self.server.date)
+        self.thread = threading.Thread(target=self.client.run_forever, daemon=True)
+
+    def __enter__(self) -> "LiveGame":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        stop_all(self.stop, [self.thread])
+        self.server.join()
+
+    def asked(self) -> list[bytes]:
+        return [payload for ptype, payload in self.server.received if ptype == PktType.ADMIN_RCON]
+
+    def polls(self) -> int:
+        return sum(ptype == PktType.ADMIN_POLL and payload[0] == bridge.UpdateType.DATE
+                   for ptype, payload in self.server.received)
+
+    def more_polls(self, count: int = 5) -> bool:
+        """Let the game be polled ``count`` more times: long enough for a live save."""
+        target = self.polls() + count
+        return wait_for(lambda: self.polls() >= target)
+
+
+def test_a_running_game_is_saved_again_and_again_and_a_paused_one_is_not():
+    with LiveGame() as game:
+        assert wait_for(lambda: len(game.saved) == 1)
+        assert game.asked() == [b"save metrics-live\0"]
+        assert game.more_polls()                         # the date stands still: paused
+        assert len(game.asked()) == 1
+        game.server.date += 3                            # the game runs again
+        assert wait_for(lambda: len(game.saved) == 2)
+        assert game.more_polls() and len(game.asked()) == 2
+
+
+def test_a_live_save_keeps_clear_of_an_autosave():
+    game, due = LiveGame(), [True]
+    game.client.autosave_due = lambda: due[0]
+    game.client._LIVE_RETRY = 0.02
+    with game:
+        assert game.more_polls(8) and game.asked() == []
+        due[0] = False
+        assert wait_for(lambda: len(game.saved) == 1)
+
+
+def test_a_save_the_server_could_not_write_is_not_looked_for(caplog):
+    with caplog.at_level("WARNING", logger="metrics-bridge"), LiveGame(console="Saving map failed.") as game:
+        assert wait_for(lambda: len(game.asked()) == 1)
+        assert game.more_polls()
+    assert game.saved == []
+    assert "could not write metrics-live.sav" in caplog.text
+
+
+def test_a_save_without_an_answer_is_asked_for_again_only_after_a_while(caplog):
+    game = LiveGame(console=None)
+    game.client._LIVE_TIMEOUT = 0.3
+    with caplog.at_level("WARNING", logger="metrics-bridge"), game:
+        assert wait_for(lambda: len(game.asked()) == 1)
+        game.server.date += 1
+        assert game.more_polls() and len(game.asked()) == 1   # the first is still unanswered
+        assert wait_for(lambda: len(game.asked()) == 2)
+    assert game.saved == []
+    assert "did not answer 'save metrics-live'" in caplog.text
+
+
+def test_a_slow_save_is_worth_a_warning(caplog):
+    game = LiveGame()
+    game.client._LIVE_SLOW = 0.0
+    with caplog.at_level("WARNING", logger="metrics-bridge"), game:
+        assert wait_for(lambda: len(game.saved) == 1)
+    assert "the game stands still that long" in caplog.text
+
+
+def test_a_live_save_is_read_as_soon_as_the_server_has_written_it(tmp_path):
+    from test_savegame import sample_save
+
+    server = FakeAdminServer("s3cret", stay=True)
+    # What the game does with "save metrics-live": write the file into its save directory.
+    server.on_command = lambda command: (tmp_path / f"{command.split()[1]}.sav").write_bytes(sample_save())
+    cfg = bridge.BridgeConfig(host="127.0.0.1", port=server.port, password="s3cret", reconnect_delay=60,
+                              metrics_interval=0.02, live_interval=0.05, save_dir=str(tmp_path),
+                              save_poll_interval=60)
+    writer, stop = RecordingWriter(), threading.Event()
+    writer.timestamp = lambda unix_seconds=None: 42
+    threads = bridge.start([cfg], writer, stop)
+    try:
+        # Far sooner than the watcher's own next look, and without the wait for a save to settle.
+        assert wait_for(lambda: any(line.startswith("openttd_savegame,") for line in writer.lines), 3)
+    finally:
+        stop_all(stop, threads)
+    server.join()
+    assert (tmp_path / "metrics-live.sav").exists()
+
+
+def test_the_live_interval_of_a_game():
+    env = {"OTTD_SAVE_DIR": "/save", "OTTD_LIVE_INTERVAL": "60"}
+    assert bridge.load_games(env)[0].live_interval == 60
+    assert bridge.load_games({"OTTD_SAVE_DIR": "/save"})[0].live_interval == 0
+    assert bridge.load_games({**env, "OTTD_LIVE_INTERVAL": " "})[0].live_interval == 0
+
+
+def test_games_share_the_live_interval_or_have_their_own(tmp_path, caplog):
+    path = tmp_path / "games.toml"
+    path.write_text("[defaults]\nlive_interval = 60\n"
+                    "[games.a]\nport = 1\nsave_dir = '/a'\n"
+                    "[games.b]\nport = 2\nsave_dir = '/b'\nlive_interval = 30\n"
+                    "[games.c]\nport = 3\nsave_dir = '/c'\n"
+                    "[games.d]\nport = 4\n")
+    games = bridge.load_games({"OTTD_CONFIG": str(path), "OTTD_C_LIVE_INTERVAL": "0"})
+    assert [game.live_interval for game in games] == [60, 30, 0, 0]
+    assert "Game 'd' has no save directory, so live_interval of [defaults]" in caplog.text
+
+
+# ---------------------------------------------------------------------------
 # Several games
 # ---------------------------------------------------------------------------
 
@@ -435,6 +576,11 @@ def test_a_game_with_accents_in_its_name_reads_plain_variables():
     ({"OTTD_GAMES": "a", "OTTD_SECRET_KEY": "abc"}, "OTTD_SECRET_KEY must be 64"),
     ({"OTTD_PORT": "x"}, "OTTD_PORT must be a number"),
     ({"METRICS_INTERVAL": "x"}, "METRICS_INTERVAL must be a number"),
+    ({"OTTD_SAVE_DIR": "/save", "OTTD_LIVE_INTERVAL": "x"}, "OTTD_LIVE_INTERVAL must be a number"),
+    ({"OTTD_SAVE_DIR": "/save", "OTTD_LIVE_INTERVAL": "5"},
+     r"OTTD_LIVE_INTERVAL must be 0 \(off\) or at least 10 seconds"),
+    ({"OTTD_GAMES": "a", "OTTD_A_SAVE_DIR": "/save", "OTTD_A_LIVE_INTERVAL": "-60"},
+     "OTTD_A_LIVE_INTERVAL must be 0"),
 ])
 def test_settings_that_cannot_work_stop_the_bridge(env, message):
     with pytest.raises(SystemExit, match=message):

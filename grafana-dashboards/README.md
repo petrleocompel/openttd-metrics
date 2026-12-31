@@ -329,4 +329,5 @@ year restarts every 1 January and says little early in the year.
 
 A new snapshot arrives with every autosave. At normal game speed a game year takes about
 13 minutes, so with the default autosave every 10 minutes each game year is sampled once
-or twice. Lower `autosave_interval` on the server for a finer history.
+or twice. For a finer history, and dashboards that follow the game within a minute,
+switch on the bridge's [live snapshots](../README.md#live-snapshots).
