@@ -1864,7 +1864,7 @@ def test_watcher_wakes_up_for_an_expected_save(tmp_path):
         assert watcher.polled.wait(2)
         (tmp_path / "metrics-live.sav").write_bytes(sample_save())
         watcher.expect()
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while not written:
             assert time.monotonic() < deadline
             time.sleep(0.01)

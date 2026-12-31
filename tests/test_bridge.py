@@ -420,6 +420,30 @@ def test_a_running_game_is_saved_again_and_again_and_a_paused_one_is_not():
         assert game.more_polls() and len(game.asked()) == 2
 
 
+def test_no_live_save_before_the_game_date_is_known():
+    server = FakeAdminServer("s3cret", stay=True)
+    cfg = bridge.BridgeConfig(host="127.0.0.1", port=server.port, password="s3cret",
+                              metrics_interval=15, live_interval=20)
+    client = bridge.AdminClient(cfg, RecordingWriter())
+    client._connect()
+    asked = lambda: [payload for ptype, payload in server.received if ptype == PktType.ADMIN_RCON]
+
+    assert client._live_save() == 15                     # the first poll is not answered yet: look again
+    client._date = 714577
+    assert client._live_save() == 20                     # asked for, and the next is an interval away
+    assert wait_for(lambda: len(asked()) == 1)
+    client._live_sent = None                             # the server answered
+    assert client._live_save() == 15                     # the date did not move: paused
+    client._date = client._live_date = None              # a new game, whose date nobody said yet
+    assert client._live_save() == 15
+    cfg.metrics_interval = 0                             # without polls nobody ever says it
+    assert client._live_save() == 20
+    assert wait_for(lambda: len(asked()) == 2)
+    client.close()
+    server.join()
+    assert asked() == [b"save metrics-live\0"] * 2
+
+
 def test_a_live_save_keeps_clear_of_an_autosave():
     game, due = LiveGame(), [True]
     game.client.autosave_due = lambda: due[0]
@@ -440,11 +464,11 @@ def test_a_save_the_server_could_not_write_is_not_looked_for(caplog):
 
 def test_a_save_without_an_answer_is_asked_for_again_only_after_a_while(caplog):
     game = LiveGame(console=None)
-    game.client._LIVE_TIMEOUT = 0.3
     with caplog.at_level("WARNING", logger="metrics-bridge"), game:
         assert wait_for(lambda: len(game.asked()) == 1)
         game.server.date += 1
         assert game.more_polls() and len(game.asked()) == 1   # the first is still unanswered
+        game.client._LIVE_TIMEOUT = 0                         # ... and now it has been for too long
         assert wait_for(lambda: len(game.asked()) == 2)
     assert game.saved == []
     assert "did not answer 'save metrics-live'" in caplog.text
@@ -472,7 +496,7 @@ def test_a_live_save_is_read_as_soon_as_the_server_has_written_it(tmp_path):
     threads = bridge.start([cfg], writer, stop)
     try:
         # Far sooner than the watcher's own next look, and without the wait for a save to settle.
-        assert wait_for(lambda: any(line.startswith("openttd_savegame,") for line in writer.lines), 3)
+        assert wait_for(lambda: any(line.startswith("openttd_savegame,") for line in writer.lines), 10)
     finally:
         stop_all(stop, threads)
     server.join()

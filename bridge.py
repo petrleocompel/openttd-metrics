@@ -1178,8 +1178,10 @@ class AdminClient:
                 return min(1.0, cfg.live_interval)
             log.warning("The server did not answer 'save %s' within %g s", LIVE_SAVE, self._LIVE_TIMEOUT)
             self._live_sent = None
-        if self._date is not None and self._date == self._live_date:
-            # Paused. The next poll that reports another date is soon enough.
+        if cfg.metrics_interval > 0 and (self._date is None or self._date == self._live_date):
+            # Paused, or the first poll is not answered yet. The next poll that
+            # reports another date is soon enough. Without polls nobody says
+            # the date, and every interval is a save.
             return min(cfg.live_interval, max(cfg.metrics_interval, 1.0))
         if self.autosave_due():
             log.debug("An autosave is due; the live save waits")
