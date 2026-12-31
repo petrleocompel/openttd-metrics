@@ -384,6 +384,13 @@ def test_games_from_a_file_and_what_wins_over_what(tmp_path):
     assert (third.host, third.port, third.language, third.app_name) == ("from-defaults", 14002, "cs", "Plain")
 
 
+def test_a_game_with_accents_in_its_name_reads_plain_variables():
+    assert bridge.game_env_key("Tramvajové impérium") == "TRAMVAJOVE_IMPERIUM"
+    assert bridge.game_env_key(" Žluťoučký kůň #2 ") == "ZLUTOUCKY_KUN_2"
+    games = bridge.load_games({"OTTD_GAMES": "Tramvajové impérium", "OTTD_TRAMVAJOVE_IMPERIUM_PORT": "14003"})
+    assert [(g.game_tag, g.port) for g in games] == [("Tramvajové impérium", 14003)]
+
+
 @pytest.mark.parametrize("env, message", [
     ({"OTTD_GAMES": "a,b"}, "'a' and 'b' both use the admin port localhost:3977"),
     ({"OTTD_GAMES": "a,b", "OTTD_B_PORT": "1", "OTTD_SAVE_DIR": "/save"},

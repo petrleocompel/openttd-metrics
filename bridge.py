@@ -79,13 +79,14 @@ import socket
 import struct
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
-__version__ = "2.13.0"
+__version__ = "2.13.1"
 
 
 # ---------------------------------------------------------------------------
@@ -695,9 +696,11 @@ GAME_SETTINGS = ("host", "port", "password", "auth", "secret_key", "app_name",
 
 
 def game_env_key(game: str) -> str:
-    """How a game is spelled in the name of an environment variable:
-    ``Main server`` reads ``OTTD_MAIN_SERVER_PORT``."""
-    return re.sub(r"[^A-Z0-9]+", "_", game.upper()).strip("_")
+    """How a game is spelled in the name of an environment variable: in upper
+    case, without accents, and with ``_`` for whatever else is not a letter or
+    a digit. ``Tramvajové impérium`` reads ``OTTD_TRAMVAJOVE_IMPERIUM_PORT``."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", game) if not unicodedata.combining(c))
+    return re.sub(r"[^A-Z0-9]+", "_", plain.upper()).strip("_")
 
 
 def _read_games_file(path: str) -> tuple[dict[str, str], dict[str, dict[str, str]]]:

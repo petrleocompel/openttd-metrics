@@ -185,8 +185,9 @@ environment:
 
 Every `OTTD_*` setting of the table above, from `OTTD_HOST` to `OTTD_MAP_DIR`, can be
 given for one game as `OTTD_<GAME>_...`. The name of the game is written in upper case
-there, with `_` for anything that is not a letter or a digit: the game `Main server`
-reads `OTTD_MAIN_SERVER_PORT`. The plain variable is what the games share. The
+there, without accents and with `_` for anything else that is not a letter or a digit:
+the game `Main server` reads `OTTD_MAIN_SERVER_PORT`, and `Tramvajové impérium` reads
+`OTTD_TRAMVAJOVE_IMPERIUM_PORT`. The plain variable is what the games share. The
 intervals, `RECONNECT_DELAY`, `LOG_LEVEL` and the `INFLUX_*` settings are the same for
 all games.
 
@@ -236,6 +237,9 @@ What to know:
 - One `OTTD_MAP_DIR` is enough: every game's map goes into a directory of its name
   below it.
 - With several games every log line starts with the name of the game it is about.
+- The dashboards choose the game with their *Game* selector. A game can also have a
+  Grafana folder of its own; see
+  [A folder for one game](grafana-dashboards/README.md#a-folder-for-one-game).
 
 ## Savegame metrics
 

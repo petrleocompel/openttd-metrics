@@ -17,6 +17,14 @@ Every dashboard is written once for each set, from the same definition:
   next station, and the dashboards that set lines against waiting cargo follow
   the game's link graph. It has one dashboard more, *Links*.
 
+One more set can be written for a single game, for a Grafana folder of its
+own::
+
+    python grafana-dashboards/generate.py --game "My game" --set single-company --out DIR
+
+It is the named set with the game fixed: no *Game* selector, and uids and a
+tag of its own, so that it can stand next to the other sets.
+
 Each dashboard is 24 x 22 grid units, which is one 1920x1080 screen.
 Edit this file rather than the JSON, or the sets drift apart.
 
@@ -27,8 +35,10 @@ including the hand-made ``multi-company/openttd-metrics.json``.
 """
 
 import argparse
+import hashlib
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import czech
@@ -264,8 +274,30 @@ SINGLE = False
 CARGODIST = False
 
 
+#: Set by ``--game``: the one game the set is for, instead of a *Game* selector.
+ONE_GAME = None
+#: Grafana takes no uid longer than this.
+UID_LENGTH = 40
+#: Set with ``ONE_GAME``: the length of the longest name a dashboard has.
+LONGEST_NAME = 0
+
+
+def game_slug(room: int = 0) -> str:
+    """The game of ``--game`` as it is written into the tag and, cut to
+    ``room`` characters, into uids. A cut name gets a few digits that tell it
+    from another that starts the same."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", ONE_GAME) if not unicodedata.combining(c))
+    slug = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-") or "game"
+    if room and len(slug) > room:
+        slug = slug[:room - 5].rstrip("-") + "-" + hashlib.sha1(ONE_GAME.encode()).hexdigest()[:4]
+    return slug
+
+
 def variant_suffix() -> str:
     """What sets the uid of a dashboard apart from the same one in another set."""
+    if ONE_GAME is not None:
+        # What the longest name of a dashboard leaves of a uid.
+        return "-" + game_slug(UID_LENGTH - 1 - LONGEST_NAME)
     return ("-single" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}") + ("-cd" if CARGODIST else "")
 
 
@@ -273,7 +305,7 @@ def link_to(dashboard: str, variable: str) -> list[dict]:
     """A data link from a name to another dashboard of the same set, filtered by that name."""
     return [{"title": L("Show details"), "targetBlank": False,
              "url": f"/d/{dashboard}{variant_suffix()}?var-{variable}=${{__value.text:percentencode}}"
-                    "&var-game=${game}&${__url_time_range}"}]
+                    "&var-game=${game:percentencode}&${__url_time_range}"}]
 
 
 def link(dashboard: str, variable: str) -> list[dict]:
@@ -642,7 +674,13 @@ class Dashboard:
         variables = [
             {"name": "datasource", "label": L("Data source"), "type": "datasource", "query": "influxdb",
              "current": {}, "hide": 0, "includeAll": False, "multi": False, "options": [], "refresh": 1},
-            query_variable("game", "Game", GAMES, multi=False),
+            # Sorted without regard to case: a dashboard opens on the first game,
+            # and "default" then comes before a game with a capital letter.
+            {**query_variable("game", "Game", GAMES, multi=False), "sort": 5} if ONE_GAME is None else
+            # A set for one game: every query still reads ${game}, which is always this one.
+            {"name": "game", "label": L("Game"), "type": "constant", "query": ONE_GAME, "hide": 2,
+             "skipUrlSync": True, "current": {"selected": True, "text": ONE_GAME, "value": ONE_GAME},
+             "options": [{"selected": True, "text": ONE_GAME, "value": ONE_GAME}]},
         ]
         if not SINGLE and "nocompany" not in self.variables:
             variables.append(query_variable(
@@ -652,6 +690,8 @@ class Dashboard:
         suffix = variant_suffix()
         tag = ("openttd" + ("-single-company" if SINGLE else "") + ("" if LANG == "en" else f"-{LANG}")
                + ("-cargodist" if CARGODIST else ""))
+        if ONE_GAME is not None:
+            tag = "openttd-game-" + game_slug()   # the menu of dashboards lists this set alone
         return {
             "uid": self.name + suffix, "title": L(self.title), "tags": [tag],
             "description": L(self.description),
@@ -4040,11 +4080,32 @@ def main() -> None:
     parser.add_argument("--map-url", default=MAP_URL, metavar="URL",
                         help="where Grafana serves the map the bridge draws into OTTD_MAP_DIR "
                              f"(default {MAP_URL})")
+    parser.add_argument("--game", metavar="NAME",
+                        help="write one set for this game alone, without the Game selector, for a Grafana "
+                             "folder of its own: the value of its game tag. Needs --set and --out")
+    parser.add_argument("--set", choices=[folder for folder, *_ in VARIANTS], dest="variant",
+                        help="with --game: the set to write")
+    parser.add_argument("--out", type=Path, metavar="DIR", help="with --game: the directory to write into")
     args = parser.parse_args()
     set_currency(args.currency, args.rate, args.unit)
     MAP_URL = args.map_url.rstrip("/")
     root = Path(__file__).resolve().parent
     print(f"Money in {args.currency.upper()}: pounds x {RATE}, Grafana unit {MONEY}")
+    if args.game is not None:
+        global ONE_GAME
+        if not args.game.strip() or not args.variant or not args.out:
+            parser.error("--game needs a name, --set and --out")
+        if re.search(r'["\\\n]', args.game):
+            parser.error("--game cannot hold a quote, a backslash or a line break")
+        global LONGEST_NAME
+        LONGEST_NAME = max(len(make().name) for make in DASHBOARDS + (links, advice))
+        ONE_GAME = args.game.strip()
+        single, lang, cargodist = next(rest for folder, *rest in VARIANTS if folder == args.variant)
+        for line in build_all(args.out, single, lang, cargodist):
+            print(line)
+        if MISSING.get(lang):
+            raise SystemExit(f"No {lang} text for:\n" + "\n".join(f"  {t!r}" for t in sorted(MISSING[lang])))
+        return
     for folder, single, lang, cargodist in VARIANTS:
         for line in build_all(root / folder, single, lang, cargodist):
             print(line)

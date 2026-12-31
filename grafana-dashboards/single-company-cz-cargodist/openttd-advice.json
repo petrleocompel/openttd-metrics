@@ -68,7 +68,7 @@
         "multi": false,
         "options": [],
         "refresh": 2,
-        "sort": 1,
+        "sort": 5,
         "definition": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
         "query": "import \"influxdata/influxdb/schema\"\nfrom(bucket: \"openttd\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"openttd_game\" and r._field == \"game_date\")\n  |> last()\n  |> group()\n  |> distinct(column: \"game\")",
         "current": {}
@@ -743,7 +743,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-line-single-cs-cd?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-line-single-cs-cd?var-oneline=${__value.text:percentencode}&var-game=${game:percentencode}&${__url_time_range}"
                   }
                 ]
               }
@@ -1067,7 +1067,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-line-single-cs-cd?var-oneline=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-line-single-cs-cd?var-oneline=${__value.text:percentencode}&var-game=${game:percentencode}&${__url_time_range}"
                   }
                 ]
               }
@@ -1255,7 +1255,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game:percentencode}&${__url_time_range}"
                   }
                 ]
               }
@@ -1273,7 +1273,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game:percentencode}&${__url_time_range}"
                   }
                 ]
               }
@@ -1459,7 +1459,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game:percentencode}&${__url_time_range}"
                   }
                 ]
               }
@@ -1477,7 +1477,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game:percentencode}&${__url_time_range}"
                   }
                 ]
               }
@@ -1567,7 +1567,7 @@
                   {
                     "title": "Zobrazit podrobnosti",
                     "targetBlank": false,
-                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game}&${__url_time_range}"
+                    "url": "/d/openttd-station-single-cs-cd?var-onestation=${__value.text:percentencode}&var-game=${game:percentencode}&${__url_time_range}"
                   }
                 ]
               }

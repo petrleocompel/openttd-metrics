@@ -276,7 +276,8 @@ def _grf_text(raw: bytes) -> str:
 def _grf_pseudo_sprites(data: bytes, past_graphics: bool = False) -> Iterable[bytes]:
     """Yield the pseudo sprites (the "code") of a GRF file. A version 1
     container has its pictures between them; ``past_graphics`` reads on
-    behind those, which town names and houses never need."""
+    behind those, which town names never need. Houses and vehicle names do:
+    an old set defines each house next to its pictures."""
     v2_magic = b"\x00\x00GRF\x82\x0d\x0a\x1a\x0a"
     pos, size_len = 0, 2
     if data.startswith(v2_magic):
@@ -481,7 +482,7 @@ def parse_grf_houses(data: bytes) -> Optional[GrfHouses]:
             return cargo_table.get(index)
         return ("slot", index) if version < 7 else ("bit", index)
 
-    for sprite in _grf_pseudo_sprites(data):
+    for sprite in _grf_pseudo_sprites(data, past_graphics=True):
         if len(sprite) >= 6 and sprite[0] == 0x08:
             version = sprite[1]
             out = GrfHouses(int.from_bytes(sprite[2:6], "little"))

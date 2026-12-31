@@ -234,6 +234,28 @@ Change the script rather than the JSON, otherwise the sets drift apart and the n
 overwrites the edit. A dashboard that was changed in the Grafana UI can still be exported
 and committed, as long as the same change is made in the script.
 
+## A folder for one game
+
+Every dashboard has a *Game* selector, so one set serves all the games of a bridge that
+reads [several](../README.md#several-games). A game can also have a Grafana folder of
+its own, with dashboards that show that game alone:
+
+```sh
+python grafana-dashboards/generate.py --game "My game" --set single-company \
+    --out deploy/grafana/dashboards/game-my-game
+```
+
+`--game` is the game's tag, `--set` the set to write for it and `--out` a directory
+of your choice, which is not one of this repository. What comes out is that set with
+the game fixed: there is no *Game* selector, the uids end in the name of the game
+instead of the set's, and the menu of dashboards lists this folder alone, so it can
+stand next to the other sets. `--currency` and `--map-url` apply as usual.
+
+Give the directory a provider of its own, like those in
+[`provider.yml`](../deploy/grafana/provisioning/dashboards/provider.yml), with the
+directory as its `path` and a `folder` and `folderUid` for the game. Write one set for
+a game: a second one would have the same uids.
+
 ## Languages
 
 The script holds the English texts. [`czech.py`](czech.py) has the Czech ones: every

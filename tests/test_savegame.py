@@ -1429,6 +1429,11 @@ def test_vehicle_names_behind_the_pictures_of_an_old_container():
     assert sg._grf_id(data) == PLANES_GRFID
     assert [sprite[:1] for sprite in sg._grf_pseudo_sprites(data)] == [b"\x08", b"\x04"]   # as far as town names look
 
+    # A house set in such a container defines its houses between their pictures.
+    house = b"\x00\x07\x02\x01\x04" + b"\x08\x00" + b"\x0b\x32"   # population 50
+    houses = sg.parse_grf_houses(old_container(packed, code(house), stored))
+    assert {number: spec.population for number, spec in houses.houses.items()} == {4: 50}
+
     # A picture that does not end where it says it does: nothing after it can be trusted.
     broken = old_container(code(names(AIRCRAFT, ANY, 1, b"Before")), picture(0x01, b"\x03abc", 9),
                            code(names(AIRCRAFT, ANY, 2, b"After")))
