@@ -134,7 +134,7 @@
         "hide": 0,
         "multi": true,
         "includeAll": true,
-        "query": "Train station : train,Lorry station : lorry,Bus stop : bus,Airport : airport,Harbour : dock",
+        "query": "Train station : train,Lorry station : lorry,Bus stop : bus,Tram stop : tram,Airport : airport,Harbour : dock",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -165,6 +165,11 @@
             "selected": false,
             "text": "Bus stop",
             "value": "bus"
+          },
+          {
+            "selected": false,
+            "text": "Tram stop",
+            "value": "tram"
           },
           {
             "selected": false,
@@ -806,7 +811,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"strings\"\n\nfacilityNames = (v) => if exists v then strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: v, t: \"+\", u: \", \"), t: \"train\", u: \"Train station\"), t: \"lorry\", u: \"Lorry station\"), t: \"bus\", u: \"Bus stop\"), t: \"airport\", u: \"Airport\"), t: \"dock\", u: \"Harbour\"), t: \"none\", u: \"None\") else \"\"\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\" or r._field == \"days_since_pickup\" or r._field == \"transfer\" or r._field == \"unrouted\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"company_name\", \"station\", \"facilities\", \"town\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with facilities: facilityNames(v: r.facilities)}))\n  |> sort(columns: [\"waiting\"], desc: true)\n"
+          "query": "import \"strings\"\n\nfacilityNames = (v) => if exists v then strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: strings.replaceAll(v: v, t: \"+\", u: \", \"), t: \"train\", u: \"Train station\"), t: \"lorry\", u: \"Lorry station\"), t: \"bus\", u: \"Bus stop\"), t: \"tram\", u: \"Tram stop\"), t: \"airport\", u: \"Airport\"), t: \"dock\", u: \"Harbour\"), t: \"none\", u: \"None\") else \"\"\n\n// Every point of one savegame shares its timestamp; this is the newest one.\nsnapshot = (from(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_savegame\" and r._field == \"vehicles\" and r.game == \"${game}\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0))._time\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_station_cargo\" and r.game == \"${game}\" and (r._field == \"waiting\" or r._field == \"rating\" or r._field == \"days_since_pickup\" or r._field == \"transfer\" or r._field == \"unrouted\") and r.company_name =~ /^(${company:regex})$/ and r.cargo =~ /^(${cargo:regex})$/)\n  |> filter(fn: (r) => (if exists r.facilities then r.facilities else \"\") =~ /(^|\\+)(${stype:regex})(\\+|$)/ and (r.station =~ /(?i)${station:regex}/ or (if exists r.town then r.town else \"\") =~ /(?i)${station:regex}/))\n  |> filter(fn: (r) => r._time == snapshot)\n  |> group()\n  |> pivot(rowKey: [\"company_name\", \"station\", \"facilities\", \"town\", \"cargo\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with facilities: facilityNames(v: r.facilities)}))\n  |> sort(columns: [\"waiting\"], desc: true)\n"
         }
       ],
       "fieldConfig": {

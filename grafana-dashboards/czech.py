@@ -86,14 +86,17 @@ TEXT = {
     "Ships": "Lodě",
     "Lorries": "Nákladní auta",
     "Buses": "Autobusy",
+    "Trams": "Tramvaje",
     "Train station": "Nádraží",
     "Lorry station": "Nákladová rampa",
     "Bus stop": "Autobusová zastávka",
+    "Tram stop": "Tramvajová zastávka",
     "Airport": "Letiště",
     "Harbour": "Přístav",
     "Train stations": "Nádraží",
     "Lorry stations": "Nákladové rampy",
     "Bus stops": "Autobusové zastávky",
+    "Tram stops": "Tramvajové zastávky",
     "Airports": "Letiště",
     "Harbours": "Přístavy",
 
@@ -171,15 +174,23 @@ TEXT = {
     "Rating": "Hodnocení",
     "Cargo (qtr)": "Náklad (čtvrtl.)",
     "Vehicles by type": "Vozidla podle typu",
-    "Vehicles of the selected companies, stacked by type.": "Vozidla vybraných firem, skládaná podle typu.",
-    "Vehicles, stacked by type.": "Vozidla, skládaná podle typu.",
+    "Vehicles of the selected companies, stacked by type. The game counts a tram as a bus or a lorry; "
+    "which are trams comes from the newest savegame.":
+        "Vozidla vybraných firem, skládaná podle typu. Hra počítá tramvaj jako autobus nebo nákladní auto; "
+        "které z nich jsou tramvaje, říká nejnovější uložená hra.",
+    "Vehicles, stacked by type. The game counts a tram as a bus or a lorry; which are trams comes from "
+    "the newest savegame.":
+        "Vozidla, skládaná podle typu. Hra počítá tramvaj jako autobus nebo nákladní auto; které z nich "
+        "jsou tramvaje, říká nejnovější uložená hra.",
     "Stations by type": "Stanice podle typu",
     "Stations of the selected companies, stacked by facility. A station with several facilities counts "
-    "once for each.":
+    "once for each. A stop on tram track alone is a tram stop.":
         "Stanice vybraných firem, skládané podle částí. Stanice s více částmi se počítá za každou "
-        "z nich.",
-    "Stations, stacked by facility. A station with several facilities counts once for each.":
-        "Stanice, skládané podle částí. Stanice s více částmi se počítá za každou z nich.",
+        "z nich. Zastávka jen na tramvajových kolejích je tramvajová zastávka.",
+    "Stations, stacked by facility. A station with several facilities counts once for each. A stop on "
+    "tram track alone is a tram stop.":
+        "Stanice, skládané podle částí. Stanice s více částmi se počítá za každou z nich. Zastávka jen "
+        "na tramvajových kolejích je tramvajová zastávka.",
 
     # ---- Lines ------------------------------------------------------------------------
     "Which lines make money and which lose it. A line is a vehicle group, or for ungrouped vehicles "

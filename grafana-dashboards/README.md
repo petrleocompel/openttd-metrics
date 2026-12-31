@@ -143,8 +143,9 @@ A filter applies to every panel of its dashboard, the single numbers at the top 
 Text filters match a part of the name and ignore case.
 
 *Station type* on *OpenTTD Stations* selects by what a station consists of: train station,
-lorry station, bus stop, airport, harbour. A station with several parts is found under
-each of them, so *Airport* lists every station that has an airport, whatever else it has.
+lorry station, bus stop, tram stop, airport, harbour. A station with several parts is
+found under each of them, so *Airport* lists every station that has an airport, whatever
+else it has.
 Oil rigs are stations with an airport and a harbour. The bridge reports the parts since
 version 2.5.0; snapshots older than that only show up while no type is selected.
 
@@ -201,7 +202,8 @@ Pointing at a shape shows its numbers, and its name links to the dashboard with 
 details. The lists beside the map are not affected by *Layers*.
 
 A route goes from each stop in the orders of a line to the next: along the rails for a
-train and along the roads for a road vehicle, straight for ships and aircraft, and
+train, along the roads for a road vehicle and along the tram track for a tram, straight
+for ships and aircraft, and
 straight as well where the bridge finds no way between two stops. It is the shortest way
 over the tracks that are there; the game may send a train another way round where
 signals or one-way track say so. *Vehicle type* narrows the routes down as it does the

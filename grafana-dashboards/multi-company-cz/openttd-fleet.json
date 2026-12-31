@@ -107,7 +107,7 @@
         "hide": 0,
         "multi": true,
         "includeAll": true,
-        "query": "Vlaky : train,Silniční vozidla : road,Letadla : aircraft,Lodě : ship",
+        "query": "Vlaky : train,Silniční vozidla : road,Tramvaje : tram,Letadla : aircraft,Lodě : ship",
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -133,6 +133,11 @@
             "selected": false,
             "text": "Silniční vozidla",
             "value": "road"
+          },
+          {
+            "selected": false,
+            "text": "Tramvaje",
+            "value": "tram"
           },
           {
             "selected": false,
@@ -1139,7 +1144,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"reliability\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.cargo =~ /^(${vcargo:regex})$/ and (r.vehicle =~ /(?i)${vehicle:regex}/ or r.line =~ /(?i)${vehicle:regex}/))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"vehicle_type\"])\n  |> mean()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: r.vehicle_type), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"tram\": \"Tramvaje\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"reliability\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.cargo =~ /^(${vcargo:regex})$/ and (r.vehicle =~ /(?i)${vehicle:regex}/ or r.line =~ /(?i)${vehicle:regex}/))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"vehicle_type\"])\n  |> mean()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: r.vehicle_type), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1194,6 +1199,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tramvaje"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a352eb"
                 }
               }
             ]
@@ -1265,7 +1285,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"value\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.cargo =~ /^(${vcargo:regex})$/ and (r.vehicle =~ /(?i)${vehicle:regex}/ or r.line =~ /(?i)${vehicle:regex}/))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"vehicle_type\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: r.vehicle_type), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"tram\": \"Tramvaje\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"value\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.cargo =~ /^(${vcargo:regex})$/ and (r.vehicle =~ /(?i)${vehicle:regex}/ or r.line =~ /(?i)${vehicle:regex}/))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"vehicle_type\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: r.vehicle_type), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1318,6 +1338,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tramvaje"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a352eb"
                 }
               }
             ]
@@ -1389,7 +1424,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"value\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.cargo =~ /^(${vcargo:regex})$/ and (r.vehicle =~ /(?i)${vehicle:regex}/ or r.line =~ /(?i)${vehicle:regex}/))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"vehicle_type\"])\n  |> count()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: r.vehicle_type), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\ntransports = [\"train\": \"Vlaky\", \"road\": \"Silniční vozidla\", \"tram\": \"Tramvaje\", \"aircraft\": \"Letadla\", \"ship\": \"Lodě\"]\ntransport = (v) => dict.get(dict: transports, key: v, default: v)\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_vehicle\" and r.game == \"${game}\" and (r._field == \"value\") and r.company_name =~ /^(${company:regex})$/ and r.vehicle_type =~ /^(${type:regex})$/ and r.cargo =~ /^(${vcargo:regex})$/ and (r.vehicle =~ /(?i)${vehicle:regex}/ or r.line =~ /(?i)${vehicle:regex}/))\n  |> map(fn: (r) => ({r with _value: r._value * 41}))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"vehicle_type\"])\n  |> count()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, transport: transport(v: r.vehicle_type), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"transport\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1442,6 +1477,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tramvaje"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a352eb"
                 }
               }
             ]

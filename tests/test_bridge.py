@@ -99,8 +99,28 @@ def test_stats_packet_to_line_uses_fallback_name():
         "openttd_company_fleet,game=main,company_id=1,company_name=company_1 "
         "trains=9i,lorries=8i,buses=14i,planes=0i,ships=2i,total_vehicles=33i,"
         "train_stations=9i,lorry_stations=13i,bus_stops=12i,airports=1i,harbours=0i,"
-        "total_stations=35i 42"
+        "total_stations=35i,trams=0i,tram_stops=0i 42"
     )
+
+
+def test_stats_packet_tells_trams_from_buses_and_lorries():
+    """The game counts a tram as a bus or a lorry; the newest savegame says how many are."""
+    import savegame
+
+    payload = struct.pack("<B10H", 1, 9, 8, 14, 0, 2, 9, 13, 12, 1, 0)
+    trams = {1: savegame.TramShare(buses=10, lorries=3, bus_stops=4, lorry_stations=1, stations=6),
+             2: savegame.TramShare(buses=99)}
+    line = bridge.stats_to_line(PacketReader(payload), {}, "main", 42, trams)
+    assert line.split(" ")[1] == (
+        "trains=9i,lorries=5i,buses=4i,planes=0i,ships=2i,total_vehicles=33i,"
+        "train_stations=9i,lorry_stations=12i,bus_stops=8i,airports=1i,harbours=0i,"
+        "total_stations=35i,trams=13i,tram_stops=6i"
+    )
+    # A savegame older than a sale: no more trams than the game has buses and lorries.
+    stale = {1: savegame.TramShare(buses=20, lorries=20, bus_stops=50, lorry_stations=50)}
+    line = bridge.stats_to_line(PacketReader(payload), {}, "main", 42, stale)
+    assert "lorries=0i,buses=0i," in line and "lorry_stations=0i,bus_stops=0i," in line
+    assert line.endswith("trams=22i,tram_stops=0i 42")
 
 
 def test_game_lines_count_clients_per_company():
@@ -289,12 +309,25 @@ def test_secure_login_and_encrypted_metrics():
         "openttd_company_fleet,game=default,company_id=0,company_name=Yuzu\\ Transport "
         "trains=0i,lorries=1i,buses=2i,planes=3i,ships=4i,total_vehicles=10i,"
         "train_stations=5i,lorry_stations=6i,bus_stops=7i,airports=8i,harbours=9i,"
-        "total_stations=35i 42",
+        "total_stations=35i,trams=0i,tram_stops=0i 42",
         "openttd_game,game=default game_date=714577i,game_year=1956i,game_month=6i,game_day=12i,"
         "companies=1i,clients=2i,players=1i,spectators=1i 42",
         "openttd_company_players,game=default,company_id=0,company_name=Yuzu\\ Transport "
         "players_online=1i 42",
     ]
+
+
+def test_the_fleet_waits_for_the_first_look_at_the_savegames():
+    server = FakeAdminServer("s3cret")
+    client, writer = make_client(server, "s3cret")
+    client.fleet_ready = lambda: False                   # the save watcher has not looked yet
+    client._connect()
+    with pytest.raises(bridge.AdminError, match="shutting down"):
+        client._loop()
+    client._flush()
+    client.close()
+    server.join()
+    assert [line.split(",")[0] for line in writer.lines] == ["openttd_game", "openttd_company_players"]
 
 
 def test_secure_login_with_wrong_password_is_rejected():

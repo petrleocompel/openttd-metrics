@@ -1850,6 +1850,150 @@ def test_map_directory(tag, directory):
     assert sg.map_directory(tag) == directory
 
 
+# ---------------------------------------------------------------------------
+# Trams
+# ---------------------------------------------------------------------------
+
+TRAM_GRFID = int.from_bytes(b"TRAM", "little")
+TRAM_COMMON = MODEL_COMMON + [("cargo_type", "u8")]
+TRAM_VEHS = [("type", "u8"), ("roadveh", [("common", TRAM_COMMON)])]
+IS_TRAM = b"\x1c\x01"                 # miscellaneous flags: runs on tram track
+
+
+def road_vehicles(first: bytes, count: int, *properties: bytes) -> bytes:
+    """An Action 00 for road vehicles: how many properties, how many
+    vehicles, the first one's id, then each property with a value a vehicle."""
+    return b"\x00\x01" + bytes([len(properties), count]) + first + b"".join(properties)
+
+
+def tram_grf() -> bytes:
+    return grf(
+        b"TRAM",
+        road_vehicles(b"\x05", 2, b"\x08\x30\x40", b"\x1c\x01\x02"),      # speed; 5 is a tram, 6 is not
+        road_vehicles(b"\x07", 1,
+                      b"\x24\x02\x00\x01",          # cargoes it can be refitted to: two of them
+                      b"\x20\xff\x09\x00",          # its place in the list, as an extended byte
+                      b"\x2a\x01\x00\x07\x00",      # one badge
+                      b"\x0a\x01\x02\x03\x04",      # running cost base, four bytes
+                      b"\x1c\x05"),                  # a tram, with another flag
+        road_vehicles(b"\x08", 1, b"\x7f\x01", IS_TRAM),                    # behind a property nobody knows
+        b"\x00\x00\x01\x01\x09" + IS_TRAM,                                  # a train with the same flag set
+        road_vehicles(b"\xff\x2c\x01", 1, IS_TRAM),                         # id 300, in two bytes
+        road_vehicles(b"\x09", 1, IS_TRAM),
+        road_vehicles(b"\x09", 1, b"\x1c\x00"),                             # the last word counts
+        names(ROAD, ANY, 5, b"Streetcar", b"Omnibus"),
+    )
+
+
+def test_grf_trams():
+    assert sg.parse_grf_trams(tram_grf()) == {5, 7, 300}
+    assert sg.parse_grf_trams(vehicle_grf()) == set()
+    # Cut short in the middle of a value: what came before it stays.
+    assert sg.parse_grf_trams(grf(b"TRAM", road_vehicles(b"\x05", 1, IS_TRAM),
+                                  road_vehicles(b"\x06", 1, b"\x0a\x01"))) == {5}
+
+
+def tram_save(size: int = 16) -> bytes:
+    """Two trams and a bus, and three stations. Station 0 has a bus stop on
+    tram track alone and a lorry stop on a street with track; station 1 has a
+    bus stop on a plain road; station 2 has one bus stop of either kind."""
+    n = size * size
+    types, m2, m4, m6, m8 = bytearray(n), bytearray(2 * n), bytearray(n), bytearray(n), bytearray(2 * n)
+    bus, lorry = 3, 2
+
+    def stop(tile: int, station: int, kind: int, road: bool, tram: bool) -> None:
+        types[tile] = 0x50
+        m2[2 * tile + 1] = station
+        m6[tile] = kind << 3
+        m4[tile] = 0 if road else 63
+        m8[2 * tile:2 * tile + 2] = ((1 if tram else 63) << 6).to_bytes(2, "big")
+
+    stop(20, 0, bus, road=False, tram=True)
+    stop(21, 0, lorry, road=True, tram=True)
+    stop(40, 1, bus, road=True, tram=False)
+    stop(60, 2, bus, road=True, tram=False)
+    stop(61, 2, bus, road=False, tram=True)
+    types[70], m6[70] = 0x50, 0                          # a railway station is nobody's road stop
+    # Cargo with a rating, as a station is only reported once something was picked up there.
+    station = lambda bits, name: {"facilities": bits, "normal": [{
+        "base": [{"name": name, "owner": 0}], "goods": [{"status": 2, "rating": 200}]}]}
+    return savegame(
+        table("MAPS", MAPS, {0: {"dim_x": size, "dim_y": size}}),
+        riff("MAPT", bytes(types)), riff("MAP2", bytes(m2)), riff("M3HI", bytes(m4)),
+        riff("MAPE", bytes(m6)), riff("MAP8", bytes(m8)),
+        table("PATS", PATS, {0: {"game_creation.landscape": 0}}),
+        table("NGRF", NGRF, {0: {"filename": "trams.grf", "ident.grfid": TRAM_GRFID}}),
+        table("EIDS", EIDS, {0: {"grfid": NO_GRF, "internal_id": 0, "type": ROAD},
+                             1: {"grfid": TRAM_GRFID, "internal_id": 5, "type": ROAD},
+                             2: {"grfid": TRAM_GRFID, "internal_id": 6, "type": ROAD}}),
+        table("ENGN", ENGN, {0: engine(0), 1: engine(0), 2: engine(0)}),
+        table("STNN", STNN, {0: station(2 | 4, "Depot Street"), 1: station(4, "Market"),
+                             2: station(4, "Square")}),
+        table("VEHS", TRAM_VEHS, {
+            0: vehicle("roadveh", unitnumber=1, owner=0, engine_type=1, cargo_type=0),   # passengers
+            1: vehicle("roadveh", unitnumber=2, owner=0, engine_type=1, cargo_type=2),   # mail
+            2: vehicle("roadveh", unitnumber=3, owner=0, engine_type=2, cargo_type=0),
+            3: vehicle("roadveh", unitnumber=4, owner=0, engine_type=0, cargo_type=0),
+        }, sparse=True),
+    )
+
+
+def tram_dir(tmp_path) -> Path:
+    newgrf = tmp_path / "newgrf"
+    newgrf.mkdir()
+    (newgrf / "trams.grf").write_bytes(tram_grf())
+    return newgrf
+
+
+def test_trams_are_told_from_road_vehicles(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(tram_save())
+    snap = sg.parse_snapshot(path, sg.NewGrfCache(tram_dir(tmp_path)))
+    assert [(e.name, e.type) for e in snap.engines.values()] == [
+        ("MPS Regal Bus", "road"), ("Streetcar", "tram"), ("Omnibus", "road")]
+    assert [(v.unit, v.type, v.model) for v in snap.vehicles] == [
+        (1, "tram", "Streetcar"), (2, "tram", "Streetcar"), (3, "road", "Omnibus"), (4, "road", "MPS Regal Bus")]
+    # The trams make a line of their own, apart from the buses that share their name.
+    assert sorted((line.type, len(line.vehicles)) for line in snap.lines) == [("road", 2), ("tram", 2)]
+    assert {s.name: s.facilities for s in snap.stations} == {
+        "Depot Street": ("lorry", "tram"), "Market": ("bus",), "Square": ("bus", "tram")}
+    # What the game's own statistics count as buses, lorries and their stops.
+    assert snap.trams == {0: sg.TramShare(buses=1, lorries=1, bus_stops=1, lorry_stations=0, stations=2)}
+
+    lines = sg.snapshot_to_lines(snap, "g", "5")
+    assert sum(",vehicle_type=tram," in line for line in lines if line.startswith("openttd_vehicle,")) == 2
+    assert any(line.startswith("openttd_line,") and ",vehicle_type=tram," in line for line in lines)
+    assert any(line.startswith("openttd_engine,") and "vehicle_type=tram,model=Streetcar " in line for line in lines)
+    assert any(line.startswith("openttd_station,") and ",facilities=lorry+tram," in line for line in lines)
+
+
+def test_without_the_newgrf_or_a_map_nothing_is_a_tram(tmp_path, save_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(tram_save())
+    snap = sg.parse_snapshot(path)                       # no NewGRF directory: the models are unknown
+    assert {v.type for v in snap.vehicles} == {"road"}
+    assert [s.facilities for s in snap.stations] == [("lorry", "tram"), ("bus",), ("bus", "tram")]
+    assert snap.trams == {0: sg.TramShare(bus_stops=1, stations=2)}
+
+    plain = sg.parse_snapshot(save_path)                 # no map: the stations are what the game calls them
+    assert all("tram" not in s.facilities for s in plain.stations)
+    assert all(share == sg.TramShare() for share in plain.trams.values())
+
+
+def test_watcher_tells_what_it_read(tmp_path):
+    seen, written = [], []
+    watcher = sg.SaveWatcher(str(tmp_path), lambda lines: written.append(lines) or True, "g",
+                             on_snapshot=seen.append)
+    assert not watcher.polled.is_set()
+    assert watcher.poll() is False                       # nothing there yet, but it has looked
+    assert watcher.polled.is_set() and seen == []
+    path = tmp_path / "autosave0.sav"
+    path.write_bytes(sample_save())
+    age(path, 10)
+    assert watcher.poll() is True
+    assert len(seen) == 1 and isinstance(seen[0], sg.Snapshot)
+
+
 def test_each_game_of_a_bridge_reads_its_own_saves_and_draws_its_own_map(tmp_path):
     import bridge
 

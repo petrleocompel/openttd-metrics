@@ -3,7 +3,7 @@
 import pytest
 
 import routing
-from routing import NE, NW, RAIL, ROAD, SE, SW
+from routing import NE, NW, RAIL, ROAD, SE, SW, TRAM
 
 SIZE = 16
 X, Y, UPPER, LOWER, LEFT, RIGHT = 1, 2, 4, 8, 16, 32          # the pieces of track of a tile
@@ -158,7 +158,7 @@ def test_roads():
     world.road(3, 5, ROAD_X)
     world.road(4, 5, ROAD_NE | ROAD_SE)                 # a corner
     world.road(4, 6, ROAD_Y, tram=0)
-    world.road(4, 7, 0, tram=ROAD_Y)                    # tram track only
+    world.road(4, 7, ROAD_Y)
     world.station(4, 8, 2, kind=TRUCK, gfx=4 + 1)       # drive-through along y
     world.road(4, 9, ROAD_NW)
     network = world.network()
@@ -166,9 +166,28 @@ def test_roads():
     assert way(network, ROAD, 1, 2) == [(2.5, 5.5), (4.0, 5.5), (4.5, 6.0), (4.5, 8.5)]
     assert way(network, ROAD, 2, 1) == [(4.5, 8.5), (4.5, 6.0), (4.0, 5.5), (2.5, 5.5)]
     assert network.path(RAIL, 1, 2) is None
+    assert network.path(TRAM, 1, 2) is None             # a road without tram track
 
     world.station(2, 5, 1, kind=BUS, gfx=NW)            # the bay opens away from the road
     assert world.network().path(ROAD, 1, 2) is None
+
+
+def test_a_tram_keeps_to_its_track_and_a_bus_to_the_road():
+    """Two stops joined by a straight road, and by tram track that goes round."""
+    world = Map()
+    world.station(2, 5, 1, kind=BUS, gfx=4 + 0)         # drive-through along x
+    world.road(3, 5, ROAD_X, tram=ROAD_NE | ROAD_SE)    # the track turns off the road here
+    world.road(4, 5, ROAD_X)
+    world.road(5, 5, ROAD_X, tram=ROAD_SW | ROAD_SE)    # and comes back to it here
+    world.station(6, 5, 2, kind=BUS, gfx=4 + 0)
+    world.road(3, 6, 0, tram=ROAD_NW | ROAD_SW)         # track alone, a tile further south
+    world.road(4, 6, 0, tram=ROAD_X)
+    world.road(5, 6, 0, tram=ROAD_NE | ROAD_NW)
+    network = world.network()
+    assert way(network, ROAD, 1, 2) == [(2.5, 5.5), (6.5, 5.5)]
+    # Off the road at the first tile, along the row to the south, and back.
+    assert way(network, TRAM, 1, 2) == [(2.5, 5.5), (3, 5.5), (4, 6.5), (5, 6.5), (6, 5.5), (6.5, 5.5)]
+    assert network.stops == {(ROAD, 1): [world.tile(2, 5)], (ROAD, 2): [world.tile(6, 5)]}
 
 
 def test_road_bridge_and_crossing():

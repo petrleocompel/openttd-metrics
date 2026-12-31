@@ -388,6 +388,27 @@ format and are read as far as their fields match: industry acceptance needs Open
 and the amounts delivered to towns and industries exist only in recent versions; older
 savegames report zero.
 
+### Trams
+
+To the game a tram is a road vehicle: a savegame and the admin port have one type for
+both. The bridge tells them apart the way the game does, by the model. A tram is a
+vehicle of a model its NewGRF marks as running on tram track (every tram comes from a
+NewGRF, so this needs `OTTD_NEWGRF_DIR`). Such a vehicle is reported with
+`vehicle_type` `tram` instead of `road`, and so are its model, its line and what its
+line carries. A group that holds both buses and trams makes two lines of the same name,
+one of each type.
+
+A station has the facility `tram` when one of its road stops stands on tram track. A
+stop of a tile with both road and tram track serves buses and trams, and the station is
+`bus+tram`. Where every bus stop of a station is on tram track alone, `bus` is left out,
+and `lorry` likewise.
+
+The route of a tram follows tram track only, and that of a road vehicle the road only,
+so two lines along the same street can take different ways where the track leaves it.
+
+What the game adds up itself stays as it is: in `openttd_company_expenses` the trams are
+part of `road_running` and `road_revenue`.
+
 ## Metrics
 
 Every point carries the tag `game` (from `GAME_TAG`). Company measurements also carry
@@ -415,9 +436,19 @@ Cargo counts are capped at 65535 by the admin protocol.
 | Field | Description |
 | --- | --- |
 | `trains`, `lorries`, `buses`, `planes`, `ships` | Number of vehicles by type. |
+| `trams` | Number of trams. See below. |
 | `total_vehicles` | Sum of the above. |
 | `train_stations`, `lorry_stations`, `bus_stops`, `airports`, `harbours` | Number of stations that have that facility. |
-| `total_stations` | Sum of the above. |
+| `tram_stops` | Number of stations with a stop on tram track. See below. |
+| `total_stations` | What the game counts: the sum of the five kinds two rows up. |
+
+The game itself knows no trams here: it counts a tram that carries passengers as a bus
+and any other as a lorry, and their stops alike. With `OTTD_SAVE_DIR` set the bridge
+takes the trams of the newest savegame out of `buses` and `lorries` and reports them as
+`trams`, so the vehicle fields still add up to `total_vehicles`. A stop on tram track
+alone leaves `bus_stops` or `lorry_stations` and counts in `tram_stops`; a station that
+has both a tram stop and a bus stop on a road counts in both. Without savegames `trams`
+and `tram_stops` are `0`. See [Trams](#trams).
 
 ### `openttd_game`
 
@@ -442,7 +473,8 @@ its modification time as their timestamp. Profit is income minus running costs, 
 the vehicle window; "last year" is the last finished game year.
 
 `openttd_vehicle`, tagged with `vehicle` (name), `vehicle_type` (`train`, `road`,
-`ship`, `aircraft`), `line`, `route` and `cargo` (what most of its capacity carries):
+`tram`, `ship`, `aircraft`; see [Trams](#trams)), `line`, `route` and `cargo` (what
+most of its capacity carries):
 
 | Field | Description |
 | --- | --- |
@@ -494,8 +526,9 @@ vehicles carry different cargo):
 
 `openttd_station_cargo`, tagged with `station`, `cargo`, `town` and `facilities`, one
 point for every cargo a station has a rating for. `facilities` lists what the station
-consists of, out of `train`, `lorry`, `bus`, `airport` and `dock`, joined with `+` as in
-`train+bus`. `town` is the town the station belongs to.
+consists of, out of `train`, `lorry`, `bus`, `tram`, `airport` and `dock`, joined with
+`+` as in `train+bus`. `town` is the town the station belongs to. See [Trams](#trams)
+for when a road stop is `tram`.
 
 | Field | Description |
 | --- | --- |
@@ -579,8 +612,8 @@ link several lines travel is split by.
 
 `openttd_line_path` has the way itself, in straight pieces: one point for every piece,
 with the tags of `openttd_line` and `piece`, a number within the line. A train's way
-follows the rails and a road vehicle's the roads, over bridges, through tunnels and
-across level crossings. It is the shortest way there is, which leaves out what the game's
+follows the rails, a road vehicle's the roads and a tram's the tram track, over bridges,
+through tunnels and across level crossings. It is the shortest way there is, which leaves out what the game's
 own pathfinder also weighs: signals, one-way roads, slopes and speed limits. Where no way
 is found, and for ships and aircraft, the leg is one straight piece from stop to stop. A
 stretch that several legs of a line share is reported once.
@@ -759,7 +792,7 @@ adjust and what to cut back.
 | `Skipping ...: cannot decompress` | The save was read while the game was still writing it. The next save is picked up normally. |
 | `Town names come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then towns and stations are numbered. |
 | `Houses come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then town population and what houses accept are not reported; industries still are. |
-| `Vehicle models come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then the models of that NewGRF are reported as `Model #291`. |
+| `Vehicle models come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then the models of that NewGRF are reported as `Model #291`, and its trams as road vehicles. |
 
 OpenTTD closes the admin connection without an error message when a login is rejected,
 so the bridge infers the reason from the point at which the connection was dropped.

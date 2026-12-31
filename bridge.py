@@ -84,9 +84,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
-__version__ = "2.13.1"
+__version__ = "2.14.0"
 
 
 # ---------------------------------------------------------------------------
@@ -580,15 +580,36 @@ def economy_to_line(reader: PacketReader, names: dict[int, str], game_tag: str, 
     return f"openttd_company_economy,{tags} {','.join(fields)} {ts}"
 
 
-def stats_to_line(reader: PacketReader, names: dict[int, str], game_tag: str, ts: int) -> str:
-    """Convert a SERVER_COMPANY_STATS packet to a line."""
+def stats_to_line(reader: PacketReader, names: dict[int, str], game_tag: str, ts: int,
+                  trams: Optional[dict] = None) -> str:
+    """Convert a SERVER_COMPANY_STATS packet to a line.
+
+    The game counts a tram as a bus when it carries passengers and as a lorry
+    otherwise, and its stops alike. ``trams`` is what the newest savegame says
+    of that, per company (``savegame.TramShare``): those are taken off the
+    buses, lorries and their stops and reported as ``trams`` and
+    ``tram_stops``. The totals stay what the game says. A tram bought since
+    that savegame is a bus or a lorry until the next one.
+    """
     company_id = reader.read_uint8()
-    vehicles = [reader.read_uint16() for _ in VEHICLE_FIELDS]
-    stations = [reader.read_uint16() for _ in STATION_FIELDS]
-    fields = [f"{name}={value}i" for name, value in zip(VEHICLE_FIELDS, vehicles)]
-    fields.append(f"total_vehicles={sum(vehicles)}i")
-    fields += [f"{name}={value}i" for name, value in zip(STATION_FIELDS, stations)]
-    fields.append(f"total_stations={sum(stations)}i")
+    vehicles = {name: reader.read_uint16() for name in VEHICLE_FIELDS}
+    stations = {name: reader.read_uint16() for name in STATION_FIELDS}
+    total_vehicles, total_stations = sum(vehicles.values()), sum(stations.values())
+    share = (trams or {}).get(company_id)
+    tram_count = tram_stops = 0
+    if share is not None:
+        for field, counted in (("buses", share.buses), ("lorries", share.lorries)):
+            counted = min(counted, vehicles[field])
+            vehicles[field] -= counted
+            tram_count += counted
+        for field, counted in (("bus_stops", share.bus_stops), ("lorry_stations", share.lorry_stations)):
+            stations[field] -= min(counted, stations[field])
+        tram_stops = share.stations
+    fields = [f"{name}={value}i" for name, value in vehicles.items()]
+    fields.append(f"total_vehicles={total_vehicles}i")
+    fields += [f"{name}={value}i" for name, value in stations.items()]
+    fields.append(f"total_stations={total_stations}i")
+    fields += [f"trams={tram_count}i", f"tram_stops={tram_stops}i"]
     tags = _company_tags(game_tag, company_id, names.get(company_id, f"company_{company_id}"))
     return f"openttd_company_fleet,{tags} {','.join(fields)} {ts}"
 
@@ -887,6 +908,12 @@ class AdminClient:
         self._polled_companies: set[int] = set()
         self._polled_clients: dict[int, int] = {}
         self._lines: list[str] = []
+        #: Company -> what of its road vehicles and stops is for trams, from
+        #: the newest savegame (see :func:`stats_to_line`).
+        self._trams: dict = {}
+        #: Whether the fleet can be reported yet. With savegames it waits for
+        #: the first look at them, or every start would report trams as buses once.
+        self.fleet_ready: Callable[[], bool] = lambda: True
 
     # ------------------------------------------------------------------ #
     # Public
@@ -895,6 +922,11 @@ class AdminClient:
     def company_names(self) -> dict[int, str]:
         """Company names as last reported by the server (id -> name)."""
         return dict(self._companies)
+
+    def saw_snapshot(self, snap) -> None:
+        """Take from a savegame what the admin port does not say: which of the
+        road vehicles and road stops are trams."""
+        self._trams = dict(snap.trams)
 
     def run_forever(self) -> None:
         """Stay connected until the stop event is set, reconnecting when the
@@ -1131,9 +1163,10 @@ class AdminClient:
                 economy_to_line(reader, self._companies, self._cfg.game_tag, self._writer.timestamp())
             )
         elif ptype == PktType.SERVER_COMPANY_STATS:
-            self._lines.append(
-                stats_to_line(reader, self._companies, self._cfg.game_tag, self._writer.timestamp())
-            )
+            line = stats_to_line(reader, self._companies, self._cfg.game_tag,
+                                 self._writer.timestamp(), self._trams)
+            if self.fleet_ready():
+                self._lines.append(line)
         elif ptype in (PktType.SERVER_COMPANY_INFO, PktType.SERVER_COMPANY_UPDATE):
             company_id = reader.read_uint8()
             self._companies[company_id] = reader.read_string()
@@ -1272,7 +1305,7 @@ def start(games: list[BridgeConfig], writer: InfluxWriter,
         if cfg.save_dir:
             from savegame import SaveWatcher
 
-            mine.append(SaveWatcher(
+            watcher = SaveWatcher(
                 cfg.save_dir,
                 writer.write,
                 cfg.game_tag,
@@ -1283,7 +1316,10 @@ def start(games: list[BridgeConfig], writer: InfluxWriter,
                 timestamp=writer.timestamp,
                 poll_interval=cfg.save_poll_interval,
                 stop_event=stop,
-            ))
+                on_snapshot=client.saw_snapshot,
+            )
+            client.fleet_ready = watcher.polled.is_set
+            mine.append(watcher)
         if len(games) > 1:
             for thread in mine:
                 thread.game = cfg.game_tag   # what _GameName puts in front of its log lines

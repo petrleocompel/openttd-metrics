@@ -47,10 +47,14 @@ DS = {"type": "influxdb", "uid": "${datasource}"}
 
 # Categorical colours, fixed per meaning across all dashboards.
 BLUE, ORANGE, GREEN, YELLOW, PINK = "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b"
+VIOLET = "#a352eb"
 # Status colours: bad, warning, good.
 RED, AMBER, OK = "#e5484d", "#f5a524", "#30a46c"
-TYPE_LABELS = {"train": "Trains", "road": "Road vehicles", "aircraft": "Aircraft", "ship": "Ships"}
-TYPE_COLORS = {"Trains": BLUE, "Road vehicles": ORANGE, "Aircraft": YELLOW, "Ships": PINK}
+#: The "vehicle_type" tag and its name. A tram is a road vehicle to the game;
+#: the bridge tells it apart by its model.
+TYPE_LABELS = {"train": "Trains", "road": "Road vehicles", "tram": "Trams", "aircraft": "Aircraft",
+               "ship": "Ships"}
+TYPE_COLORS = {"Trains": BLUE, "Road vehicles": ORANGE, "Trams": VIOLET, "Aircraft": YELLOW, "Ships": PINK}
 
 # OpenTTD's currencies (currency.cpp): pounds are multiplied by a fixed rate for
 # display. code: (rate, symbol, whether the symbol follows the number).
@@ -145,7 +149,7 @@ VEHICLE_YOUNG = 730
 TOWN, IND, ACC = "openttd_town_cargo", "openttd_industry_cargo", "openttd_town_acceptance"
 #: What a station can consist of: the word in the "facilities" tag and its name.
 FACILITIES = (("train", "Train station"), ("lorry", "Lorry station"), ("bus", "Bus stop"),
-              ("airport", "Airport"), ("dock", "Harbour"))
+              ("tram", "Tram stop"), ("airport", "Airport"), ("dock", "Harbour"))
 #: What a company builds, as the bridge writes it in the "kind" and "type" tags,
 #: and its name. A kind that has no types of its own is its own type.
 BUILT = (("rail", "Rail"), ("road", "Roads"), ("tram", "Tram track"), ("signals", "Signals"),
@@ -847,7 +851,7 @@ def overview():
                 "of the time range.", columns, timeFrom="3m", hideTimeOverride=True)
 
     def by_type(title, x, pairs, description):
-        colors = dict(zip((label for _, label in pairs), (BLUE, ORANGE, GREEN, YELLOW, PINK)))
+        colors = dict(zip((label for _, label in pairs), (BLUE, ORANGE, GREEN, VIOLET, YELLOW, PINK)))
         names = flux_dict({field: L(label) for field, label in pairs})
         d.timeseries(title, x, 16, 6, 6,
                      f'import "dict"\n\nnames = {names}\n\n'
@@ -858,14 +862,16 @@ def overview():
                      description, unit="none", stacked=True, smooth=True, minimum=0, colors=colors)
 
     by_type("Vehicles by type", 12,
-            [("trains", "Trains"), ("lorries", "Lorries"), ("buses", "Buses"), ("planes", "Aircraft"),
-             ("ships", "Ships")],
-            "Vehicles" + t(" of the selected companies", "") + ", stacked by type.")
+            [("trains", "Trains"), ("lorries", "Lorries"), ("buses", "Buses"), ("trams", "Trams"),
+             ("planes", "Aircraft"), ("ships", "Ships")],
+            "Vehicles" + t(" of the selected companies", "") + ", stacked by type. The game counts a tram "
+            "as a bus or a lorry; which are trams comes from the newest savegame.")
     by_type("Stations by type", 18,
             [("train_stations", "Train stations"), ("lorry_stations", "Lorry stations"),
-             ("bus_stops", "Bus stops"), ("airports", "Airports"), ("harbours", "Harbours")],
+             ("bus_stops", "Bus stops"), ("tram_stops", "Tram stops"), ("airports", "Airports"),
+             ("harbours", "Harbours")],
             "Stations" + t(" of the selected companies", "") + ", stacked by facility. A station with "
-            "several facilities counts once for each.")
+            "several facilities counts once for each. A stop on tram track alone is a tram stop.")
     return d
 
 

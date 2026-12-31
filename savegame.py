@@ -659,6 +659,56 @@ def _iter_grf_files(newgrf_dir: Path) -> Iterable[tuple[str, int, Callable[[], b
             log.debug("Cannot read %s: %s", path, exc)
 
 
+#: How many bytes the properties of a road vehicle take (Action 00 feature 01:
+#: RoadVehicleChangeInfo and CommonVehicleChangeInfo in newgrf/newgrf_act0*.cpp).
+_ROAD_VEHICLE_PROP_SIZE = {
+    0x00: 2, 0x02: 1, 0x03: 1, 0x04: 1, 0x05: 1, 0x06: 1, 0x07: 1, 0x08: 1, 0x09: 1, 0x0A: 4,
+    0x0E: 1, 0x0F: 1, 0x10: 1, 0x11: 1, 0x12: 1, 0x13: 1, 0x14: 1, 0x15: 1, 0x16: 4, 0x17: 1,
+    0x18: 1, 0x19: 1, 0x1A: 1, 0x1B: 1, 0x1C: 1, 0x1D: 2, 0x1E: 2, 0x1F: 4, 0x21: 1, 0x22: 2,
+    0x23: 1, 0x26: 2, 0x27: 4, 0x28: 1, 0x29: 2,
+}
+_ROAD_VEHICLE_MISC_FLAGS = 0x1C
+_ROAD_IS_TRAM = 1 << 0      # EngineMiscFlag::RoadIsTram
+
+
+def parse_grf_trams(data: bytes) -> set[int]:
+    """The road vehicles of a GRF that are trams, by the GRF's own id of the
+    model. A savegame keeps a tram as a road vehicle and nothing else: that it
+    runs on tram track is a flag of its model, which only the GRF has.
+
+    As with the names, what a GRF sets only under some condition is read all
+    the same, and the last value wins.
+    """
+    flags: dict[int, int] = {}
+    for sprite in _grf_pseudo_sprites(data, past_graphics=True):
+        if len(sprite) < 6 or sprite[0] != 0x00 or sprite[1] != 0x01:
+            continue
+        props, count, first, pos = sprite[2], sprite[3], sprite[4], 5
+        if first == 0xFF:               # an "extended byte": FF and the id in two bytes
+            first, pos = int.from_bytes(sprite[5:7], "little"), 7
+        try:
+            for _ in range(props):
+                prop = sprite[pos]
+                pos += 1
+                for number in range(first, first + count):
+                    if prop == 0x20:                # place in the purchase list: an extended byte
+                        pos += 3 if sprite[pos] == 0xFF else 1
+                    elif prop in (0x24, 0x25):      # lists of cargoes it can or cannot be refitted to
+                        pos += 1 + sprite[pos]
+                    elif prop == 0x2A:              # badges
+                        pos += 2 + 2 * int.from_bytes(sprite[pos:pos + 2], "little")
+                    else:
+                        size = _ROAD_VEHICLE_PROP_SIZE[prop]
+                        if len(sprite) < pos + size:
+                            raise IndexError(prop)
+                        if prop == _ROAD_VEHICLE_MISC_FLAGS:
+                            flags[number] = sprite[pos]
+                        pos += size
+        except (IndexError, KeyError):
+            continue   # a property from the future, of unknown size: the rest of this sprite is lost
+    return {number for number, value in flags.items() if value & _ROAD_IS_TRAM}
+
+
 class NewGrfCache:
     """Finds the NewGRF files a game uses and caches what was read from them."""
 
@@ -670,6 +720,7 @@ class NewGrfCache:
         self._town_names: dict[int, Optional[GrfTownNames]] = {}
         self._houses: dict[int, Optional[GrfHouses]] = {}
         self._vehicle_names: dict[tuple[int, int], Optional[dict[str, dict[int, str]]]] = {}
+        self._trams: dict[int, set[int]] = {}
 
     def town_names(self, grfid: int, filename: str = "") -> Optional[GrfTownNames]:
         if grfid not in self._town_names:
@@ -708,6 +759,8 @@ class NewGrfCache:
         if key not in self._vehicle_names:
             found = self._find(grfid, filename)
             names = parse_grf_vehicle_names(found[1], language) if found else None
+            if found and grfid not in self._trams:
+                self._remember_trams(grfid, found)     # while the file is at hand
             if names is not None:
                 log.info("%d vehicle model names loaded from %s",
                          sum(len(of_type) for of_type in names.values()), found[0])
@@ -718,6 +771,19 @@ class NewGrfCache:
                     _swap32(grfid), self._where())
             self._vehicle_names[key] = names
         return self._vehicle_names[key]
+
+    def trams(self, grfid: int, filename: str = "") -> set[int]:
+        """The road vehicle models of a GRF that are trams (see
+        :func:`parse_grf_trams`); none without the GRF, which
+        :meth:`vehicle_names` has complained about by then."""
+        if grfid not in self._trams:
+            self._remember_trams(grfid, self._find(grfid, filename))
+        return self._trams[grfid]
+
+    def _remember_trams(self, grfid: int, found: Optional[tuple[str, bytes]]) -> None:
+        self._trams[grfid] = parse_grf_trams(found[1]) if found else set()
+        if self._trams[grfid]:
+            log.info("%d tram models found in %s", len(self._trams[grfid]), found[0])
 
     def _where(self) -> str:
         return f" in {self.newgrf_dir}" if self.newgrf_dir else " (OTTD_NEWGRF_DIR is not set)"
@@ -752,10 +818,15 @@ def _swap32(value: int) -> int:
 # ---------------------------------------------------------------------------
 
 VEHICLE_TYPES = {0: "train", 1: "road", 2: "ship", 3: "aircraft"}
+#: What a road vehicle is reported as when its model runs on tram track. The
+#: game itself has no such type: to it a tram is a road vehicle.
+TRAM = "tram"
 _VEHICLE_STRUCTS = {0: "train", 1: "roadveh", 2: "ship", 3: "aircraft"}
 #: A vehicle's x_pos and y_pos count sixteenths of a tile (TILE_SIZE).
 _TILE_SIZE = 16
 _UNGROUPED = "Ungrouped"
+#: The cargoes that make a road vehicle a bus in the game's statistics.
+_PASSENGER_CARGO = ("Passengers", "Tourists")
 
 _VS_STOPPED = 1 << 1
 _VS_CRASHED = 1 << 7
@@ -771,6 +842,34 @@ _FACIL_WAYPOINT = 1 << 7
 #: What a station consists of (StationFacility in station_type.h): bit -> tag word.
 STATION_FACILITIES = ((1 << 0, "train"), (1 << 1, "lorry"), (1 << 2, "bus"),
                       (1 << 3, "airport"), (1 << 4, "dock"))
+#: The order the words of a station's facilities are written in.
+_FACILITY_ORDER = ("train", "lorry", "bus", TRAM, "airport", "dock")
+_TILE_STATION = re.compile(b"[\x50-\x5f]")
+#: StationType, in bits 3..6 of m6, of a road stop, and the facility it gives its station.
+_ROAD_STOPS = {2: "lorry", 3: "bus"}
+_NO_ROAD_TYPE = 63
+
+
+def _road_stops(chunks) -> dict[int, dict[str, set[bool]]]:
+    """Station -> "bus" or "lorry" -> whether its stops of that kind have road
+    (``False``) and tram track (``True``), from the map. A tile of road has a
+    type of road and a type of tram track, either of which can be missing."""
+    types, m2, m4, m6, m8 = (chunks[name] for name in ("MAPT", "MAP2", "M3HI", "MAPE", "MAP8"))
+    size = len(types)
+    if not size or len(m2) != 2 * size or len(m8) != 2 * size or len(m4) != size or len(m6) != size:
+        return {}
+    out: dict[int, dict[str, set[bool]]] = {}
+    for match in _TILE_STATION.finditer(types):
+        tile = match.start()
+        facility = _ROAD_STOPS.get(m6[tile] >> 3 & 0xF)
+        if facility is None:
+            continue
+        has = out.setdefault(m2[2 * tile] << 8 | m2[2 * tile + 1], {}).setdefault(facility, set())
+        if m4[tile] & 0x3F != _NO_ROAD_TYPE:
+            has.add(False)
+        if (m8[2 * tile] << 8 | m8[2 * tile + 1]) >> 6 & 0x3F != _NO_ROAD_TYPE:
+            has.add(True)
+    return out
 _GES_RATING = 1 << 1  # cargo has been picked up here, so it has a rating
 
 _MAX_COMPANIES = 15
@@ -938,7 +1037,7 @@ EXPENSE_CATEGORIES = [
 @dataclass
 class Vehicle:
     company: int
-    type: str            # train, road, ship, aircraft
+    type: str            # train, road, tram, ship, aircraft
     cargo: str           # what most of its capacity carries
     name: str
     unit: int
@@ -974,7 +1073,7 @@ class Vehicle:
 class Engine:
     """A vehicle model, as the game keeps it for all companies alike."""
     index: int
-    type: str            # train, road, ship, aircraft
+    type: str            # train, road, tram, ship, aircraft
     name: str
     reliability: int     # percent, what a vehicle built now starts with
     reliability_max: int
@@ -1036,7 +1135,9 @@ class StationCargo:
 class Station:
     company: int
     name: str
-    #: The parts the station has, of "train", "lorry", "bus", "airport" and "dock".
+    #: The parts the station has, of "train", "lorry", "bus", "tram", "airport"
+    #: and "dock". A road stop on tram track alone is "tram" and nothing else,
+    #: whatever stops there: the game itself calls it a bus or a lorry stop.
     facilities: tuple[str, ...] = ()
     town: str = ""
     position: Optional[tuple[float, float]] = None
@@ -1167,6 +1268,19 @@ class Infrastructure:
 
 
 @dataclass
+class TramShare:
+    """What of a company's road vehicles and road stops is for trams. The
+    game's own statistics, which the admin port reports, know no trams: a tram
+    with passengers is a bus there and any other a lorry, and their stops
+    alike. This is what to take off those numbers."""
+    buses: int = 0             # trams the game counts as buses
+    lorries: int = 0           # trams the game counts as lorries
+    bus_stops: int = 0         # stations whose bus stops are all on tram track alone
+    lorry_stations: int = 0    # the same of lorry stops
+    stations: int = 0          # stations with a stop on tram track
+
+
+@dataclass
 class Snapshot:
     version: int
     game_days: int = 0
@@ -1183,6 +1297,8 @@ class Snapshot:
     engines: dict[int, Engine] = field(default_factory=dict)
     subsidies: list[Subsidy] = field(default_factory=list)
     infrastructure: list[Infrastructure] = field(default_factory=list)
+    #: Company -> what of its road vehicles and stops is for trams.
+    trams: dict[int, TramShare] = field(default_factory=dict)
     #: The links of the cargo distribution, and the waiting cargo that has a
     #: next station; empty for a game that hands all cargo out manually.
     links: list[Link] = field(default_factory=list)
@@ -1577,13 +1693,28 @@ def _monthly(value: int, graph: dict, today: int) -> int:
 def _read_stations(chunks, names, towns, packets, cargo_name, snap: Snapshot, size_x: int = 0,
                    first_stations: Optional[dict[int, int]] = None) -> None:
     graphs, today = chunks["LGRP"], _economy_date(chunks)
+    road_stops = _road_stops(chunks)
     for index, row in chunks["STNN"].items():
         for normal in row.get("normal", ()):
             base = (normal.get("base") or [{}])[0]
             bits = row.get("facilities", 0)
+            owner = base.get("owner", 0xFF)
+            facilities = {word for bit, word in STATION_FACILITIES if bits & bit}
+            share = snap.trams.setdefault(owner, TramShare()) if owner < _MAX_COMPANIES else TramShare()
+            for facility, has in road_stops.get(index, {}).items():
+                if True in has and facility in facilities:
+                    if TRAM not in facilities:
+                        facilities.add(TRAM)
+                        share.stations += 1
+                    if False not in has:        # nothing but tram track: no bus or lorry stops here
+                        facilities.discard(facility)
+                        if facility == "bus":
+                            share.bus_stops += 1
+                        else:
+                            share.lorry_stations += 1
             station = Station(
-                company=base.get("owner", 0xFF), name=names[index],
-                facilities=tuple(word for bit, word in STATION_FACILITIES if bits & bit),
+                company=owner, name=names[index],
+                facilities=tuple(word for word in _FACILITY_ORDER if word in facilities),
                 town=towns.get(base.get("town", 0) - 1, ""),
                 position=_tile_centre(base.get("xy"), size_x))
             for cargo_id, goods in enumerate(normal.get("goods", ())):
@@ -1728,7 +1859,7 @@ def _add_hops(line: Line, order_list: Optional[dict], names: dict[int, str]) -> 
 
 #: What the vehicles of a line travel on, where that can be followed on the
 #: map. Ships and aircraft go straight from stop to stop.
-_WAYS = {"train": routing.RAIL, "road": routing.ROAD}
+_WAYS = {"train": routing.RAIL, "road": routing.ROAD, TRAM: routing.TRAM}
 #: How far, in tiles, the line drawn for a leg may stray from its way to save corners.
 _PATH_TOLERANCE = 0.2
 
@@ -1801,9 +1932,19 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
             group = g.get("name") or lang.group.format(number=g.get("number", group_id + 1))
 
         order_ref = common.get("orders", 0)
+        engine = snap.engines.get(common.get("engine_type", -1))
+        # A tram is a road vehicle to the game; its model says what it runs on.
+        kind = engine.type if engine is not None else VEHICLE_TYPES[vtype]
+        if kind == TRAM and owner < _MAX_COMPANIES:
+            # RoadVehicle::IsBus: the cargo of its first part is passengers.
+            share = snap.trams.setdefault(owner, TramShare())
+            if cargo_name(common.get("cargo_type", 0)) in _PASSENGER_CARGO:
+                share.buses += 1
+            else:
+                share.lorries += 1
         vehicle = Vehicle(
             company=owner,
-            type=VEHICLE_TYPES[vtype],
+            type=kind,
             cargo=cargo,
             name=common.get("name") or lang.vehicles[vtype].format(unit=unit),
             unit=unit,
@@ -1828,26 +1969,25 @@ def _read_vehicles(chunks, stations, packets, cargo_name, snap: Snapshot,
         )
         if "x_pos" in common and "y_pos" in common:
             vehicle.position = (common["x_pos"] / _TILE_SIZE, common["y_pos"] / _TILE_SIZE)
-        engine = snap.engines.get(common.get("engine_type", -1))
         if engine is not None:
             vehicle.engine, vehicle.model = engine.index, engine.name
         snap.vehicles.append(vehicle)
-        by_list.setdefault((owner, vtype, order_ref), []).append(vehicle)
+        by_list.setdefault((owner, kind, order_ref), []).append(vehicle)
 
     # A line is what the player made a group for; vehicles left ungrouped
     # form one line per route, so that shared and copied orders both count.
     lines: dict[tuple, Line] = {}
     drawn: dict[tuple, set] = {}
-    for (owner, vtype, order_ref), vehicles in by_list.items():
+    for (owner, kind, order_ref), vehicles in by_list.items():
         order_list = order_lists.get(order_ref - 1)
         route, stops = _route_name(order_list, stations, lang)
         for v in vehicles:
             v.route = route
             v.line = route if v.group == _UNGROUPED else v.group
-            key = (owner, vtype, v.line)
+            key = (owner, kind, v.line)
             line = lines.get(key)
             if line is None:
-                line = lines[key] = Line(owner, VEHICLE_TYPES[vtype], v.line)
+                line = lines[key] = Line(owner, kind, v.line)
             line.stations = max(line.stations, stops)
             line.vehicles.append(v)
             _add_legs(line, drawn.setdefault(key, set()), _route_stops(order_list), stations,
@@ -1919,6 +2059,10 @@ def _read_engines(chunks, snap: Snapshot, lang: Language = LANGUAGES["en"],
         if vtype is None:
             continue
         name = row.get("name", "") or _model_name(index, vtype, identity, lang, cache, grf_files)
+        grfid = identity.get("grfid", _NO_GRF)
+        if (vtype == "road" and grfid != _NO_GRF
+                and identity.get("internal_id", 0) in cache.trams(grfid, grf_files.get(grfid, ""))):
+            vtype = TRAM
         age = row.get("age", 0)
         rising = row.get("duration_phase_1", 0)
         best = row.get("reliability_max", 0)
@@ -2366,7 +2510,8 @@ class SaveWatcher(threading.Thread):
                  company_names: Optional[Callable[[], dict[int, str]]] = None,
                  timestamp: Callable[[float], int] = int,
                  poll_interval: float = 15.0,
-                 stop_event: Optional[threading.Event] = None):
+                 stop_event: Optional[threading.Event] = None,
+                 on_snapshot: Optional[Callable[[Snapshot], None]] = None):
         super().__init__(name="save-watcher", daemon=True)
         self.save_dir = Path(save_dir)
         self.write = write
@@ -2381,6 +2526,10 @@ class SaveWatcher(threading.Thread):
         self.timestamp = timestamp
         self.poll_interval = poll_interval
         self.stop_event = stop_event or threading.Event()
+        #: Told every savegame that was read, before its lines are written.
+        self.on_snapshot = on_snapshot
+        #: Set once the directory has been looked at for the first time.
+        self.polled = threading.Event()
         self._seen: Optional[tuple] = None
         self._warned_empty = False
 
@@ -2395,6 +2544,12 @@ class SaveWatcher(threading.Thread):
 
     def poll(self) -> bool:
         """Publish the newest save if it has not been published yet."""
+        try:
+            return self._poll()
+        finally:
+            self.polled.set()
+
+    def _poll(self) -> bool:
         path = newest_save(self.save_dir)
         if path is None:
             if not self._warned_empty:
@@ -2424,6 +2579,8 @@ class SaveWatcher(threading.Thread):
 
         snap.file_size = stat.st_size
         snap.parse_ms = int((time.monotonic() - started) * 1000)
+        if self.on_snapshot is not None:
+            self.on_snapshot(snap)
         ts = str(self.timestamp(stat.st_mtime))
         lines = snapshot_to_lines(snap, self.game_tag, ts, self.company_names())
         if not self.write(lines):

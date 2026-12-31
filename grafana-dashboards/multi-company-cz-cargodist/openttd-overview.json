@@ -1292,7 +1292,7 @@
       "id": 17,
       "type": "timeseries",
       "title": "Vozidla podle typu",
-      "description": "Vozidla vybraných firem, skládaná podle typu.",
+      "description": "Vozidla vybraných firem, skládaná podle typu. Hra počítá tramvaj jako autobus nebo nákladní auto; které z nich jsou tramvaje, říká nejnovější uložená hra.",
       "gridPos": {
         "x": 12,
         "y": 16,
@@ -1310,7 +1310,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\nnames = [\"trains\": \"Vlaky\", \"lorries\": \"Nákladní auta\", \"buses\": \"Autobusy\", \"planes\": \"Letadla\", \"ships\": \"Lodě\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"trains\" or r._field == \"lorries\" or r._field == \"buses\" or r._field == \"planes\" or r._field == \"ships\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\nnames = [\"trains\": \"Vlaky\", \"lorries\": \"Nákladní auta\", \"buses\": \"Autobusy\", \"trams\": \"Tramvaje\", \"planes\": \"Letadla\", \"ships\": \"Lodě\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"trains\" or r._field == \"lorries\" or r._field == \"buses\" or r._field == \"trams\" or r._field == \"planes\" or r._field == \"ships\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1385,6 +1385,21 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "Tramvaje"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a352eb"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Letadla"
             },
             "properties": [
@@ -1431,7 +1446,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "Stanice podle typu",
-      "description": "Stanice vybraných firem, skládané podle částí. Stanice s více částmi se počítá za každou z nich.",
+      "description": "Stanice vybraných firem, skládané podle částí. Stanice s více částmi se počítá za každou z nich. Zastávka jen na tramvajových kolejích je tramvajová zastávka.",
       "gridPos": {
         "x": 18,
         "y": 16,
@@ -1449,7 +1464,7 @@
             "type": "influxdb",
             "uid": "${datasource}"
           },
-          "query": "import \"dict\"\n\nnames = [\"train_stations\": \"Nádraží\", \"lorry_stations\": \"Nákladové rampy\", \"bus_stops\": \"Autobusové zastávky\", \"airports\": \"Letiště\", \"harbours\": \"Přístavy\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"train_stations\" or r._field == \"lorry_stations\" or r._field == \"bus_stops\" or r._field == \"airports\" or r._field == \"harbours\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
+          "query": "import \"dict\"\n\nnames = [\"train_stations\": \"Nádraží\", \"lorry_stations\": \"Nákladové rampy\", \"bus_stops\": \"Autobusové zastávky\", \"tram_stops\": \"Tramvajové zastávky\", \"airports\": \"Letiště\", \"harbours\": \"Přístavy\"]\n\nfrom(bucket: \"openttd\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"openttd_company_fleet\" and r.game == \"${game}\" and (r._field == \"train_stations\" or r._field == \"lorry_stations\" or r._field == \"bus_stops\" or r._field == \"tram_stops\" or r._field == \"airports\" or r._field == \"harbours\") and r.company_name =~ /^(${company:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"_time\", \"_field\"])\n  |> sum()\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, kind: dict.get(dict: names, key: r._field, default: r._field), _value: r._value}))\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"kind\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])\n"
         }
       ],
       "fieldConfig": {
@@ -1517,6 +1532,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tramvajové zastávky"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a352eb"
                 }
               }
             ]
