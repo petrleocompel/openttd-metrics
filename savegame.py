@@ -14,6 +14,10 @@ Nothing is ever written to the savegame or its directory.
 Tested with OpenTTD 16.0 (savegame version 368). Any version with table
 chunk headers (OpenTTD 12.0 and later) is parsed; fields a version does
 not have are reported as zero.
+
+JGR's Patch Pack writes the same tables with a few differences, which are
+read as well (tested with 0.74.0): Zstandard compression, a list of its
+features in front, and the whole map in one chunk.
 """
 
 from __future__ import annotations
@@ -32,6 +36,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+try:  # Python 3.14
+    from compression import zstd as _zstd
+except ImportError:
+    try:
+        from backports import zstd as _zstd
+    except ImportError:
+        _zstd = None
+
 import engines
 import infrastructure
 import routing
@@ -45,8 +57,15 @@ log = logging.getLogger("metrics-bridge.savegame")
 
 #: First savegame version with self-describing table chunks.
 MIN_SAVE_VERSION = 295
+#: Set in the version of a savegame of JGR's Patch Pack: its own numbering
+#: stopped, and the chunk "SLXI" lists what the savegame holds instead.
+JGRPP_VERSION = 0x8000
 
 _CH_RIFF, _CH_ARRAY, _CH_SPARSE_ARRAY, _CH_TABLE, _CH_SPARSE_TABLE = range(5)
+#: JGRPP: flags follow, and then the chunk's real type.
+_CH_EXTENDED = 15
+#: The only flag there is: the length of the chunk has 32 more bits.
+_CH_BIG_RIFF = 1
 
 # VarFileType, low nibble of a field's type byte.
 _INT_FORMATS = {1: "b", 2: "B", 3: "h", 4: "H", 5: "i", 6: "I", 7: "q", 8: "Q", 9: "H"}
@@ -100,7 +119,8 @@ class _Reader:
 
 
 def read_savegame(path: str | os.PathLike) -> tuple[int, bytes]:
-    """Return ``(savegame version, uncompressed chunk data)``."""
+    """Return ``(savegame version, uncompressed chunk data)``. The version
+    of a savegame of JGR's Patch Pack has ``JGRPP_VERSION`` set."""
     raw = Path(path).read_bytes()
     if len(raw) < 8:
         raise SaveError("file is too short to be a savegame")
@@ -114,16 +134,26 @@ def read_savegame(path: str | os.PathLike) -> tuple[int, bytes]:
             data = zlib.decompress(body)
         elif tag == b"OTTN":
             data = body
-        elif tag in (b"OTTD", b"OTTS"):
-            name = "LZO" if tag == b"OTTD" else "Zstandard"
+        elif tag == b"OTTS":
+            if _zstd is None:
+                raise SaveError(
+                    "Zstandard-compressed savegames need Python 3.14 or the package "
+                    "backports.zstd; or set savegame_format to lzma or zlib")
+            try:
+                data = _zstd.decompress(body)
+            except _zstd.ZstdError as exc:
+                raise SaveError(f"cannot decompress: {exc}") from exc
+        elif tag == b"OTTD":
             raise SaveError(
-                f"{name}-compressed savegames are not supported; "
+                "LZO-compressed savegames are not supported; "
                 "set savegame_format to lzma (the default) or zlib")
         else:
             raise SaveError("not an OpenTTD savegame")
     except (lzma.LZMAError, zlib.error, EOFError) as exc:
         # Usually a save that is still being written.
         raise SaveError(f"cannot decompress: {exc}") from exc
+    if version & JGRPP_VERSION:
+        return version, data  # what it holds is said by its list of features
     if version < MIN_SAVE_VERSION:
         raise SaveError(
             f"savegame version {version} is too old "
@@ -186,10 +216,18 @@ def read_chunks(data: bytes, wanted: Iterable[str],
                 break
             chunk_id = raw_id.decode("latin-1")
             mode = r.u8()
+            flags = 0
+            if mode & 0xF == _CH_EXTENDED:
+                flags = struct.unpack(">I", r.take(4))[0]
+                mode = r.u8()
+                if flags & ~_CH_BIG_RIFF or (flags and mode & 0xF != _CH_RIFF):
+                    raise SaveError(f"chunk {chunk_id}: unknown chunk flags {flags:#x}")
             ctype = mode & 0xF
             if ctype == _CH_RIFF:
                 length = ((mode >> 4) << 24) | (r.u8() << 16)
                 length |= struct.unpack(">H", r.take(2))[0]
+                if flags & _CH_BIG_RIFF:
+                    length |= struct.unpack(">I", r.take(4))[0] << 28
                 if chunk_id in raw:
                     out[chunk_id] = r.take(length)
                 else:
@@ -224,6 +262,109 @@ def read_chunks(data: bytes, wanted: Iterable[str],
     except (IndexError, struct.error) as exc:
         raise SaveError(f"savegame is truncated or corrupt: {exc}") from exc
     return out
+
+
+# ---------------------------------------------------------------------------
+# JGR's Patch Pack (sl/extended_ver_sl.cpp, sl/map_sl.cpp)
+# ---------------------------------------------------------------------------
+
+#: Flags of a feature in "SLXI": data of its own follows, a list of chunks follows.
+_XSCF_EXTRA_DATA, _XSCF_CHUNK_LIST = 4, 8
+#: Features a JGRPP savegame must have for its chunks to be the tables that
+#: are read here; before them they were arrays of a fixed layout.
+_JGRPP_TABLES = ("table_vehicle_sl", "table_station_sl", "table_industry_sl",
+                 "table_linkgraph_sl", "table_plyr", "table_misc_sl")
+
+
+def jgrpp_features(slxi: bytes) -> dict[str, int]:
+    """What a savegame of JGR's Patch Pack holds: the version of every
+    feature its chunk "SLXI" lists. ``upstream_version`` is the savegame
+    version of OpenTTD it is built on."""
+    r = _Reader(slxi)
+    features: dict[str, int] = {}
+    try:
+        _, flags, count = struct.unpack(">III", r.take(12))
+        if flags:
+            raise SaveError(f"chunk SLXI: unknown flags {flags:#x}")
+        for _ in range(count):
+            flags, version = struct.unpack(">IH", r.take(6))
+            name = r.string()
+            features[name] = version
+            if flags & _XSCF_EXTRA_DATA:
+                extra = r.take(struct.unpack(">I", r.take(4))[0])
+                if name == "upstream_version" and len(extra) >= 2:
+                    features[name] = struct.unpack(">H", extra[:2])[0]
+            if flags & _XSCF_CHUNK_LIST:
+                r.take(4 * struct.unpack(">I", r.take(4))[0])
+    except (IndexError, struct.error) as exc:
+        raise SaveError(f"chunk SLXI is truncated or corrupt: {exc}") from exc
+    return features
+
+
+def _split_whole_map(wmap: bytes, tiles: int, version: int) -> dict[str, bytes]:
+    """The map of a JGRPP savegame as the ten chunks OpenTTD writes. "WMAP"
+    is the game's memory as it is: eight bytes for every tile (type, height,
+    m2, m1, m3, m4, m5), then m6, m7 and from version 2 also m8 for every
+    tile, the two-byte fields with the low byte first."""
+    extended = 4 if version >= 2 else 2
+    if not tiles or len(wmap) != tiles * (8 + extended):
+        return {}
+    main, rest = memoryview(wmap)[:tiles * 8], memoryview(wmap)[tiles * 8:]
+    m2, m8 = bytearray(2 * tiles), bytearray(2 * tiles)
+    m2[0::2], m2[1::2] = main[3::8], main[2::8]
+    if extended == 4:
+        m8[0::2], m8[1::2] = rest[3::4], rest[2::4]
+    return {"MAPT": bytes(main[0::8]), "MAPH": bytes(main[1::8]), "MAP2": bytes(m2),
+            "MAPO": bytes(main[4::8]), "M3LO": bytes(main[5::8]), "M3HI": bytes(main[6::8]),
+            "MAP5": bytes(main[7::8]), "MAPE": bytes(rest[0::extended]),
+            "MAP7": bytes(rest[1::extended]), "MAP8": bytes(m8)}
+
+
+def _jgrpp_chunks(chunks: dict) -> int:
+    """Make the chunks of a JGRPP savegame those of OpenTTD, in place, and
+    return the savegame version of OpenTTD it is built on."""
+    features = jgrpp_features(chunks["SLXI"])
+    missing = [name for name in _JGRPP_TABLES if name not in features]
+    if missing:
+        raise SaveError("this savegame of JGR's Patch Pack is too old: it has no "
+                        + ", ".join(missing))
+    tiles = 0
+    for row in chunks["MAPS"].values():
+        tiles = row.get("dim_x", 0) * row.get("dim_y", 0)
+    chunks.update(_split_whole_map(chunks["WMAP"], tiles, features.get("whole_map_chunk", 0)))
+    chunks["WMAP"] = b""
+
+    # The orders of a list have another name.
+    for row in chunks["ORDL"].values():
+        row.setdefault("orders", row.get("order_vector", ()))
+    # A station's flows are grouped by where the cargo comes from.
+    for row in chunks["STNN"].values():
+        for normal in row.get("normal", ()):
+            for goods in normal.get("goods", ()):
+                goods["flow"] = [{**share, "source": flow.get("source")}
+                                 for flow in goods.get("flow", ()) for share in flow.get("flow", ())]
+    # A link graph counts its age in ticks, of which a day has more where
+    # days are made longer; an edge names its other end "to".
+    day = _DAY_TICKS * _jgrpp_day_length(chunks)
+    now = today = 0
+    for row in chunks["DATE"].values():
+        now, today = row.get("scaled_tick_counter", 0), _economy_date(chunks)
+    for graph in chunks["LGRP"].values():
+        age = max((now - graph.get("last_compression", now)) // day, 1)
+        graph["last_compression"] = today + 1 - age
+        for node in graph.get("nodes", ()):
+            for edge in node.get("edges", ()):
+                edge.setdefault("dest_node", edge.get("to", -1))
+                edge["travel_time_sum"] = edge.get("travel_time_sum", 0) * _DAY_TICKS // day
+    return features.get("upstream_version", 0)
+
+
+def _jgrpp_day_length(chunks: dict) -> int:
+    """How many times longer than in OpenTTD a day of the economy is
+    (GameSettings::EffectiveDayLengthFactor)."""
+    for row in chunks["PATS"].values():
+        return max(row.get("economy.day_length_factor", 1), 1)
+    return 1
 
 
 # ---------------------------------------------------------------------------
@@ -1282,7 +1423,10 @@ class TramShare:
 
 @dataclass
 class Snapshot:
+    #: Savegame version; for JGR's Patch Pack that of the OpenTTD it is built on.
     version: int
+    #: Written by JGR's Patch Pack.
+    jgrpp: bool = False
     game_days: int = 0
     paused: bool = False
     file_size: int = 0
@@ -1322,6 +1466,8 @@ _WANTED_CHUNKS = ("DATE", "PATS", "NGRF", "IIDS", "HIDS", "MAPS", "CITY", "INDY"
 # m3, M3HI m4, MAPE m6). Houses, the picture of the map, the routes and the
 # infrastructure each read some of them.
 _MAP_CHUNKS = ("MAPT", "MAPH", "MAPO", "MAP2", "M3LO", "M3HI", "MAP5", "MAPE", "MAP7", "MAP8")
+# JGR's Patch Pack: its list of features, and the map in one piece.
+_JGRPP_CHUNKS = ("SLXI", "WMAP")
 
 
 def parse_snapshot(path: str | os.PathLike,
@@ -1332,9 +1478,12 @@ def parse_snapshot(path: str | os.PathLike,
     names are written in."""
     lang = LANGUAGES[language]
     version, data = read_savegame(path)
-    chunks = read_chunks(data, _WANTED_CHUNKS, _MAP_CHUNKS)
+    jgrpp = bool(version & JGRPP_VERSION)
+    chunks = read_chunks(data, _WANTED_CHUNKS, _MAP_CHUNKS + (_JGRPP_CHUNKS if jgrpp else ()))
     del data
-    snap = Snapshot(version=version)
+    if jgrpp:
+        version = _jgrpp_chunks(chunks)
+    snap = Snapshot(version=version, jgrpp=jgrpp)
     newgrfs = newgrfs or NewGrfCache(None)
 
     for row in chunks["DATE"].values():
@@ -2001,9 +2150,12 @@ def _read_finances(chunks, cargo_name, snap: Snapshot) -> None:
     for index, row in chunks["PLYR"].items():
         expenses = row.get("yearly_expenses", ())
         finances = CompanyFinances(company=index, name=row.get("name", ""))
-        if len(expenses) >= 2 * n:
+        # Three years, each with every category. JGR's Patch Pack has two more
+        # behind those of OpenTTD, for sharing infrastructure; they are left out.
+        per_year = len(expenses) // 3
+        if per_year >= n:
             for i, category in enumerate(EXPENSE_CATEGORIES):
-                finances.expenses[category] = (expenses[i], expenses[n + i])
+                finances.expenses[category] = (expenses[i], expenses[per_year + i])
         for quarter in row.get("old_economy", ())[:1]:
             for cargo, amount in enumerate(quarter.get("delivered_cargo", ())):
                 if amount:

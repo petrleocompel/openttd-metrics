@@ -2,3 +2,6 @@
 # ChaCha20, Poly1305). Everything else uses the Python standard library.
 # Python >= 3.10 required; a file of games (OTTD_CONFIG) needs 3.11.
 cryptography>=42
+# Savegames of JGR's Patch Pack are compressed with Zstandard, which Python
+# has from 3.14 on.
+backports.zstd>=1.0; python_version < "3.14"

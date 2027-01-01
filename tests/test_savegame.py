@@ -274,7 +274,9 @@ def test_uncompressed_and_zlib_saves(tmp_path):
     (b"", "too short"),
     (b"JUNKJUNKJUNK", "not an OpenTTD savegame"),
     (savegame(version=200), "too old"),
-    (b"OTTS" + struct.pack(">HH", 368, 0) + b"x" * 20, "Zstandard"),
+    # Not Zstandard at all; without the module it is refused before that shows.
+    (b"OTTS" + struct.pack(">HH", 368, 0) + b"x" * 20, "cannot decompress|Zstandard"),
+    (b"OTTD" + struct.pack(">HH", 368, 0) + b"x" * 20, "LZO"),
     (sample_save()[:400], "cannot decompress"),
 ])
 def test_rejects_unusable_files(tmp_path, content, message):
@@ -2148,3 +2150,185 @@ def test_each_game_of_a_bridge_reads_its_own_saves_and_draws_its_own_map(tmp_pat
     assert len(writer.lines) == sum(f",game={name}" in line for line in writer.lines for name in by_game)
     # Only the first save has a map; it is drawn below the game's own name.
     assert sorted(p.name for p in (tmp_path / "map").iterdir()) == ["one"]
+
+
+# ---------------------------------------------------------------------------
+# JGR's Patch Pack: Zstandard, a list of features, the map in one chunk
+# ---------------------------------------------------------------------------
+
+JGRPP = 0x8124
+JGRPP_TABLES = ("table_vehicle_sl", "table_station_sl", "table_industry_sl", "table_linkgraph_sl",
+                "table_plyr", "table_misc_sl")
+
+
+def slxi(features: dict, upstream: int = 368) -> bytes:
+    """The chunk of a JGRPP savegame that lists its features: name -> version."""
+    items = struct.pack(">IH", 4, 2) + string("upstream_version") + struct.pack(">IH", 2, upstream)
+    # One with a list of the chunks it adds, as "WMAP" has.
+    for name, version in features.items():
+        chunk = name == "whole_map_chunk"
+        items += struct.pack(">IH", 8 if chunk else 0, version) + string(name)
+        if chunk:
+            items += struct.pack(">I", 1) + b"WMAP"
+    return riff("SLXI", struct.pack(">III", 0, 0, len(features) + 1) + items)
+
+
+def whole_map(tiles: list[dict]) -> bytes:
+    """"WMAP": the tiles as JGRPP keeps them in memory."""
+    main = b"".join(struct.pack("<BBHBBBB", t.get("type", 0), t.get("height", 0), t.get("m2", 0),
+                                t.get("m1", 0), t.get("m3", 0), t.get("m4", 0), t.get("m5", 0))
+                    for t in tiles)
+    return main + b"".join(struct.pack("<BBH", t.get("m6", 0), t.get("m7", 0), t.get("m8", 0)) for t in tiles)
+
+
+def test_jgrpp_features():
+    chunk = slxi({"whole_map_chunk": 2, "more_houses": 3}, upstream=361)
+    assert sg.jgrpp_features(chunk[8:]) == {"upstream_version": 361, "whole_map_chunk": 2, "more_houses": 3}
+    with pytest.raises(sg.SaveError, match="SLXI"):
+        sg.jgrpp_features(chunk[8:-3])
+
+
+def test_the_whole_map_of_jgrpp_is_split_into_the_chunks_of_openttd():
+    tiles = [{"type": 0x10 + n, "height": n, "m1": 0x20 + n, "m2": 0x0100 * n + 0x30, "m3": 0x40 + n,
+              "m4": 0x50 + n, "m5": 0x60 + n, "m6": 0x70 + n, "m7": 0x80 + n, "m8": 0x0200 * n + 0x90}
+             for n in range(6)]
+    parts = sg._split_whole_map(whole_map(tiles), 6, 2)
+    assert parts["MAPT"] == bytes(0x10 + n for n in range(6))
+    assert parts["MAPH"] == bytes(range(6))
+    assert [parts[name][3] for name in ("MAPO", "M3LO", "M3HI", "MAP5", "MAPE", "MAP7")] \
+        == [0x23, 0x43, 0x53, 0x63, 0x73, 0x83]
+    # The two-byte fields with the high byte first, as OpenTTD writes them.
+    assert parts["MAP2"][6:8] == b"\x03\x30" and parts["MAP8"][6:8] == b"\x06\x90"
+    # Before version 2 the chunk had no m8, and a chunk of another size is no map.
+    old = whole_map(tiles)[:6 * 8] + b"".join(bytes([0x70 + n, 0x80 + n]) for n in range(6))
+    assert sg._split_whole_map(old, 6, 1)["MAP7"] == bytes(0x80 + n for n in range(6))
+    assert sg._split_whole_map(old, 6, 1)["MAP8"] == bytes(12)
+    assert sg._split_whole_map(old, 6, 2) == {} and sg._split_whole_map(b"", 0, 2) == {}
+
+
+def test_a_long_chunk_of_jgrpp_has_a_header_of_its_own():
+    payload = b"map"
+    # The flag for 32 more bits of length, the length as ever, and those bits.
+    long_chunk = b"WMAP" + bytes([15]) + struct.pack(">I", 1) + bytes([0, 0, 0, len(payload)]) \
+        + struct.pack(">I", 0) + payload
+    data = long_chunk + table("DATE", DATE, {0: {"date": 7}}) + b"\0\0\0\0"
+    chunks = sg.read_chunks(data, ["DATE"], raw=["WMAP"])
+    assert chunks["WMAP"] == b"map" and chunks["DATE"][0]["date"] == 7
+    with pytest.raises(sg.SaveError, match="unknown chunk flags"):
+        sg.read_chunks(b"WMAP" + bytes([15]) + struct.pack(">I", 2) + bytes(8), [], raw=["WMAP"])
+
+
+JGRPP_GOODS = [("status", "u8"), ("rating", "u8"), ("link_graph", "u16"), ("node", "u16"),
+               ("cargo", [("first", "u16"), ("second", "u32[]")]),
+               ("flow", [("source", "u16"), ("flags", "u16"),
+                         ("flow", [("via", "u16"), ("share", "u32"), ("restricted", "i8")])])]
+JGRPP_STNN = [("facilities", "u8"), ("normal", [("base", BASE), ("goods", JGRPP_GOODS)]),
+              ("waypoint", [("base", BASE)])]
+JGRPP_LGRP = [("last_compression", "u64"), ("cargo", "u8"),
+              ("nodes", [("supply", "u32"), ("station", "u16"),
+                         ("edges", [("to", "u16"), ("capacity", "u32"), ("usage", "u32"),
+                                    ("travel_time_sum", "u64")])])]
+JGRPP_ORDL = [("order_vector", [("type", "u8"), ("flags", "u16"), ("dest", "u16")])]
+
+
+def jgrpp_save(features=None, compress=None) -> bytes:
+    """The game of ``linked_save`` as JGRPP writes it, with days twice as
+    long, a train between Hub and Near and a map of 4 by 4 tiles."""
+    def stop(name, tile, goods):
+        return {"facilities": 1, "normal": [{"base": [{"xy": tile, "town": 1, "name": name, "owner": 0}],
+                                             "goods": [goods]}]}
+
+    def edge(to, capacity, usage, ticks):
+        return {"to": to, "capacity": capacity, "usage": usage, "travel_time_sum": ticks}
+
+    day = 74 * 2
+    now = 5_000_000
+    tiles = [{"type": 0x30, "height": 1, "m2": 513, "m8": 0x123}] * 16      # houses of town 513
+    if features is None:
+        features = dict.fromkeys(JGRPP_TABLES, 1) | {"whole_map_chunk": 2, "more_houses": 3}
+    body = b"".join([
+        slxi(features),
+        table("MAPS", MAPS, {0: {"dim_x": 4, "dim_y": 4}}),
+        riff("WMAP", whole_map(tiles)),
+        table("DATE", DATE + [("economy_date", "i32"), ("scaled_tick_counter", "u64")],
+              {0: {"date": 2000, "economy_date": 1059, "scaled_tick_counter": now}}),
+        table("PATS", LINK_PATS + [("economy.day_length_factor", "u8")],
+              {0: {"linkgraph.distribution_pax": 1, "economy.day_length_factor": 2}}),
+        table("CITY", CITY, {0: {"name": "Alpha"}}),
+        table("CAPA", CAPA + [("source", "u16")], {0: {"count": 30, "source": 0}}),
+        table("STNN", JGRPP_STNN, {
+            0: stop("Hub", 5, {
+                "status": 2, "rating": 255, "link_graph": 3, "node": 1,
+                "cargo": [{"first": 1, "second": [1]}],
+                # What comes from two places goes on to Near, some of the first to Far.
+                "flow": [{"source": 0, "flow": [{"via": 1, "share": 70}, {"via": 2, "share": 40}]},
+                         {"source": 2, "flow": [{"via": 1, "share": 20}]}]}),
+            1: stop("Near", 6, {"status": 2, "rating": 128, "link_graph": 3, "node": 0}),
+            2: stop("Far", 10, {"status": 2, "rating": 128, "link_graph": 3, "node": 2})}),
+        # Last compressed 60 days of 148 ticks ago.
+        table("LGRP", JGRPP_LGRP, {3: {"last_compression": now - 60 * day, "cargo": 0, "nodes": [
+            {"supply": 100, "station": 1, "edges": [edge(1, 90, 45, 90 * day * 3)]},
+            {"supply": 400, "station": 0, "edges": [edge(0, 200, 150, 200 * day * 8), edge(2, 60, 0, 60 * day * 20)]},
+            {"supply": 50, "station": 2, "edges": []}]}}),
+        table("ORDL", JGRPP_ORDL, {0: {"order_vector": [
+            {"type": 1, "dest": 0}, {"type": 6, "dest": 9}, {"type": 1, "dest": 1}]}}),
+        table("GRPS", GRPS, {}),
+        table("VEHS", VEHS, {4: {"type": 0, "train": [{"common": [
+            {"unitnumber": 1, "owner": 0, "orders": 1, "max_age": 7000}]}]}}, sparse=True),
+        # Fifteen kinds of expenses a year where OpenTTD has thirteen.
+        table("PLYR", PLYR, {0: {"name": "Acme", "yearly_expenses":
+                                 [100 + n for n in range(15)] + [200 + n for n in range(15)] + [0] * 15}}),
+        b"\0\0\0\0"])
+    tag = b"OTTN"
+    if compress:
+        tag, body = b"OTTS", compress(body)
+    return tag + struct.pack(">HH", JGRPP, 0) + body
+
+
+def test_a_savegame_of_jgrpp(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(jgrpp_save())
+    snap = sg.parse_snapshot(path)
+    # The version is that of the OpenTTD it is built on.
+    assert (snap.version, snap.jgrpp, snap.game_days) == (368, True, 2000)
+    # The map came out of the one chunk: sixteen house tiles of a town that is not there.
+    assert snap.projection is not None and len(snap.terrain) == 16
+    # Its orders are read: a line from Hub to Near.
+    assert [(line.name, line.stations, len(line.vehicles)) for line in snap.lines] == [("Hub \u2192 Near", 2, 1)]
+
+    links = {(l.origin, l.destination): l for l in snap.links}
+    assert set(links) == {("Near", "Hub"), ("Hub", "Near"), ("Hub", "Far")}
+    there = links["Hub", "Near"]
+    # Half of what two months added up, though a day has twice the ticks; the
+    # plan is what the flows of both sources send that way.
+    assert (there.capacity, there.usage, there.planned, there.waiting, there.travel_days) == (100, 75, 90, 30, 8)
+    assert (links["Hub", "Far"].capacity, links["Hub", "Far"].planned, links["Hub", "Far"].travel_days) \
+        == (30, 40, 20)
+    assert links["Near", "Hub"].capacity == 45
+    cargo = {s.name: s.cargo[0] for s in snap.stations}
+    assert (cargo["Hub"].waiting, cargo["Hub"].supply, cargo["Near"].supply) == (30, 200, 50)
+    # This year and the last, each from its own fifteen.
+    assert snap.finances[0].expenses["construction"] == (100, 200)
+    assert snap.finances[0].expenses["other"] == (112, 212)
+
+    assert next(l for l in sg.snapshot_to_lines(snap, "g", "5") if l.startswith("openttd_savegame,")) \
+        .startswith("openttd_savegame,game=g save_version=368i,")
+
+
+def test_a_jgrpp_savegame_from_before_its_tables_is_refused(tmp_path):
+    path = tmp_path / "a.sav"
+    path.write_bytes(jgrpp_save(features={"whole_map_chunk": 2, "table_plyr": 1}))
+    with pytest.raises(sg.SaveError, match="too old: it has no table_vehicle_sl"):
+        sg.parse_snapshot(path)
+
+
+def test_zstandard_savegames(tmp_path):
+    if sg._zstd is None:
+        pytest.skip("needs Python 3.14 or backports.zstd")
+    path = tmp_path / "a.sav"
+    path.write_bytes(jgrpp_save(compress=sg._zstd.compress))
+    assert len(sg.parse_snapshot(path).links) == 3
+    # A file the game is still writing.
+    path.write_bytes(jgrpp_save(compress=sg._zstd.compress)[:300])
+    with pytest.raises(sg.SaveError, match="cannot decompress"):
+        sg.parse_snapshot(path)

@@ -21,7 +21,8 @@ OpenTTD server ──admin port (encrypted)──▶ bridge ──HTTP line prot
 
 Works with OpenTTD 14, 15 and 16 using the encrypted admin login, which is the only
 login OpenTTD accepts by default since version 14. Older servers are supported through
-the legacy plain-text login.
+the legacy plain-text login. A server of [JGR's Patch Pack](#jgrs-patch-pack) works the
+same way.
 
 ## Quick start
 
@@ -278,7 +279,8 @@ Things to check:
 - **SELinux.** If the directory belongs to another container and carries that
   container's private label, give the bridge `security_opt: ["label=disable"]` rather
   than relabelling the game server's files.
-- **Savegame format.** `lzma` (the default), `zlib` and `none` are supported.
+- **Savegame format.** `lzma` (the default), `zlib`, `none` and `zstd` (the default of
+  JGR's Patch Pack) are supported.
 
 A **line** is what the player made a vehicle group for: all vehicles of a group form
 one line, named after the group. Vehicles that are not in a group form one line per
@@ -424,6 +426,29 @@ Tested with OpenTTD 16.0. Savegames of OpenTTD 12 and later use the same self-de
 format and are read as far as their fields match: industry acceptance needs OpenTTD 14,
 and the amounts delivered to towns and industries exist only in recent versions; older
 savegames report zero.
+
+### JGR's Patch Pack
+
+A server of [JGR's Patch Pack](https://github.com/JGRennison/OpenTTD-patches) is set up
+like one of OpenTTD: its admin port speaks the same protocol, and its savegames hold the
+same tables. Where they differ the bridge translates: the Zstandard compression, the
+map, which is one chunk, the orders of a vehicle, the flows of a station, and the link
+graph, whose age is counted in ticks and so depends on the day length. Tested with
+JGRPP 0.74.0; a savegame from before the patch pack wrote tables is refused with
+`too old`.
+
+What only the patch pack has is read as plain OpenTTD would read it:
+
+- **Routes.** A bridge head with track or road of its own (a custom bridge head) is a
+  plain ramp to the bridge here. A leg whose only way leads over such a turn is drawn
+  as a straight line.
+- **Infrastructure.** Signals on bridges and in tunnels, the extra track of a custom
+  bridge head, and a second rail type on a tile with two tracks are not counted, so
+  `pieces` can be a little below what the game's own window shows.
+- **Orders.** Conditional orders, slots, counters and labels are left out of a route,
+  as conditional orders are for OpenTTD.
+- **Expenses.** What a company pays and earns for sharing infrastructure is in no
+  category of `openttd_company_expenses`.
 
 ### Trams
 
@@ -831,6 +856,7 @@ adjust and what to cut back.
 | `The server did not answer 'save metrics-live'` | The server was busy for half a minute, or the connection is stuck. The bridge asks again. |
 | `Cannot list ...` or `Cannot read ...: Permission denied` | The container user cannot read the savegames; see [Savegame metrics](#savegame-metrics) for permissions and SELinux. |
 | `Skipping ...: cannot decompress` | The save was read while the game was still writing it. The next save is picked up normally. |
+| `Zstandard-compressed savegames need Python 3.14 or the package backports.zstd` | Only outside the Docker image: install `requirements.txt` again, which names that package for older Pythons. |
 | `Town names come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then towns and stations are numbered. |
 | `Houses come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then town population and what houses accept are not reported; industries still are. |
 | `Vehicle models come from NewGRF ..., which was not found` | Set `OTTD_NEWGRF_DIR` to the server's NewGRF directory. Until then the models of that NewGRF are reported as `Model #291`, and its trams as road vehicles. |

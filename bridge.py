@@ -7,6 +7,7 @@ JSON messages, and writes them to InfluxDB (v1 or v2) using the line protocol.
 
 Works with OpenTTD 14, 15 and 16 using the encrypted admin login
 (AdminJoinSecure), and with older servers using the legacy plain-text login.
+JGR's Patch Pack has the same admin port; savegame.py reads its savegames.
 
 Configuration (environment variables):
     OTTD_HOST          OpenTTD server host               (default: localhost)
@@ -93,7 +94,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Mapping, Optional
 
-__version__ = "2.15.0"
+__version__ = "2.16.0"
 
 
 # ---------------------------------------------------------------------------
